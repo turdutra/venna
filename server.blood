@@ -27,7 +27,8 @@ pub fn error(status: u16, message: str) -> http.Response {
 /// The reply to a request without the right `Authorization: Bearer` token, or nothing.
 /// With no token configured the API is open (LAN-only deployments).
 pub fn refuse(req: http.Request, token: str) -> Option<http.Response> {
-    if token.len() == 0 { return .None }
+    // No token configured means no bearer access (serve refuses to start without one anyway).
+    if token.len() == 0 { return .Some(error(401, "Invalid token")) }
     let given = req.header("Authorization") ?? ""
     if std.crypto.ct_eq(given, "Bearer $token") { .None } else { .Some(error(401, "Invalid token")) }
 }
@@ -86,7 +87,10 @@ pub fn serve(port: u16, routes: Vec<Route>, move signals: std.sys.SignalWatcher)
         _ => fail ServeError { message: "cannot start $WORKERS workers on this host" },
     }
     defer pool.release()
-    let config = http.ServerConfig { addr: http.ANY_ADDR, port, max_conns: 256 }
+    // Anyone may hold a connection with an unfinished body before any login check: keep the sum of them
+    // well under the container's 512 MB, and drop senders that stall.
+    let limits = http.Config { max_chunked_wire: 1_114_112, idle_ms: 30_000, read_progress_ms: 5_000 }
+    let config = http.ServerConfig { addr: http.ANY_ADDR, port, max_conns: 96, config: limits }
     let (server, handle) = http.BoundServer.bind(config) catch {
         e => fail ServeError { message: "cannot listen on port $port: ${e.kind}" },
     }

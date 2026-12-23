@@ -16,7 +16,8 @@ services:
     environment:
       # How phones and Homarr reach Venna, e.g. https://venna.<tailnet>.ts.net
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
-      # The login password and API token. Make one with: openssl rand -hex 24
+      # Asked once on the setup page, then the bearer token for Homarr, MCP and the API.
+      # 24+ random characters: openssl rand -hex 24
       API_TOKEN: ${API_TOKEN:?set API_TOKEN}
     # Hardening: nothing but /data and /tmp is writable, no privileges, bounded resources.
     read_only: true

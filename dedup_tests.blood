@@ -41,7 +41,7 @@ fn exercise_dedup(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     assert list_items(mut db, ItemQuery { stream: sb })?.len() == 2
     // Reading B's copy reads A's copy too.
     let bs = list_items(mut db, ItemQuery { feed: b })?
-    for it in bs { assert set_read(mut db, it.id, true)? }
+    for it in bs { assert set_read(mut db, it.id, true, 1)? }
     let unread_a = list_items(mut db, ItemQuery { feed: a, unread_only: true })?
     assert unread_a.len() == 1
     assert unread_a[0].title == "Only in feed A"
@@ -51,14 +51,14 @@ fn exercise_dedup(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     assert list_items(mut db, ItemQuery { feed: c, unread_only: true })?.len() == 0
     // Unread again from C: the whole group is unread, still one article in combined views.
     let cs = list_items(mut db, ItemQuery { feed: c })?
-    assert set_read(mut db, cs[0].id, false)?
+    assert set_read(mut db, cs[0].id, false, 1)?
     assert list_items(mut db, ItemQuery { feed: a, unread_only: true })?.len() == 2
     assert list_items(mut db, ItemQuery { unread_only: true })?.len() == 2
     // Marking exact ids (For you, Saved, a search) reads those and their copies only.
     let c_id = cs[0].id
-    assert mark_ids_read(mut db, [c_id])? == 1
+    assert mark_ids_read(mut db, [c_id], true, 1)? == 1
     assert list_items(mut db, ItemQuery { feed: a, unread_only: true })?.len() == 1
-    assert set_read(mut db, c_id, false)?
+    assert set_read(mut db, c_id, false, 1)?
     // Mark all read in feed A marks the copies in B and C.
     let _ = mark_all_read(mut db, 0, a, now)?
     assert list_items(mut db, ItemQuery { feed: c, unread_only: true })?.len() == 0

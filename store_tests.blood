@@ -32,9 +32,9 @@ fn exercise_store(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     assert all[0].feed_title == "Feed A"
 
     // Read state.
-    assert set_read(mut db, all[0].id, true)?
+    assert set_read(mut db, all[0].id, true, 1)?
     assert list_items(mut db, ItemQuery { unread_only: true })?.len() == 5
-    assert !set_read(mut db, 99999, true)?
+    assert !set_read(mut db, 99999, true, 1)?
 
     // A stream of feed B only, then a keyword filter over both.
     let s = save_stream(mut db, "Only B", slugify("Only B"), [b], "", "")?
@@ -104,15 +104,15 @@ fn exercise_store(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     remove_feed(mut db, rf)?
 
     // Votes: kept through pruning, filterable.
-    assert set_vote(mut db, all[1].id, 1)?
-    assert set_vote(mut db, all[2].id, -5)?
+    assert set_vote(mut db, all[1].id, 1, 1)?
+    assert set_vote(mut db, all[2].id, -5, 1)?
     assert list_items(mut db, ItemQuery { vote: 1 })?[0].id == all[1].id
     assert list_items(mut db, ItemQuery { vote: -1 })?[0].vote == -1
     assert list_items(mut db, ItemQuery {})?[0].score == -1
     let _ = mark_all_read(mut db, 0, 0, now)?
     let _ = prune(mut db, Retention { read_before: now + 1, unread_before: 0, max_per_feed: 0, seen_since: now + 1 })?
     assert list_items(mut db, ItemQuery {})?.len() == 2
-    assert !set_vote(mut db, 99999, 1)?
+    assert !set_vote(mut db, 99999, 1, 1)?
     assert open_item_link(mut db, all[1].id)? == .Some("https://x.test/a/2")
     assert open_item_link(mut db, 99999)? == Option.None
 

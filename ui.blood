@@ -77,6 +77,7 @@ document.addEventListener('click', async e=>{
   if(a==='saveprofile'){await api('PUT','/api/profile',{text:document.getElementById('profile').value});location.reload()}
   if(a==='scorenow'){b.disabled=true;b.textContent='Scoring…';try{await api('POST','/api/scoring/run')}finally{location.reload()}}
   if(a==='sub'){b.disabled=true;b.textContent='Adding…';try{const r=await api('POST','/api/feeds',{url:b.dataset.url});b.textContent=r.poll&&r.poll.error?'Added (fetch failed)':'✓ Added'}catch(e){b.disabled=false;b.textContent='Subscribe'}}
+  if(a==='logoutall'){if(confirm('Log out on every device, this one included?')){await api('POST','/api/account/logout-all');location.href='/login'}}
   if(a==='logout'){try{if(window.caches){for(const k of await caches.keys())await caches.delete(k)}}catch(e){}
     await fetch('/logout',{method:'POST',credentials:'same-origin'});location.href='/login'}
   if(a==='delfeed'){if(confirm('Unsubscribe? Its items are deleted.')){await api('DELETE',`/api/feeds/${b.dataset.id}`);location.reload()}}
@@ -115,6 +116,9 @@ document.addEventListener('submit', async e=>{
         const u=document.createElement('span');u.className='u';u.textContent=`${s.why} (${s.feed.items} items)`;const sb=document.createElement('button');sb.textContent='Subscribe';sb.dataset.act='sub';sb.dataset.url=s.feed.url;
         row.append(t,u,sb);box.appendChild(row)}}
     finally{btn.disabled=false;btn.textContent='Suggest feeds'}}
+  if(f.id==='accountform'){e.preventDefault();
+    await api('PUT','/api/account',{current_password:f.current_password.value,user:f.user.value,new_password:f.new_password.value});
+    alert('Account changed.');location.reload()}
   if(f.id==='settingsform'){e.preventDefault();const c={};
     for(const el of f.querySelectorAll('[data-cfg]'))c[el.name]=el.value;
     await api('PUT','/api/settings',{config:c,clear_llm_api_key:f.clear_llm_api_key.checked,clear_decisions_api_key:f.clear_decisions_api_key.checked});
@@ -417,28 +421,64 @@ pub fn streams_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml need
 }
 
 /// `/login`.
-pub fn login_page(failed: bool) -> http.SafeHtml {
-    let b = http.HtmlBuf.with_capacity(4_000)
+priv fn auth_start(mut b: http.HtmlBuf, title: str) {
     b.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">")
     b.raw(HEAD_APP)
-    b.raw("<title>Log in · Venna</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><main style=\"max-width:360px;margin:15vh auto\"><div class=\"card\"><h2 style=\"margin-top:0;display:flex;gap:8px;align-items:center\"><img src=\"/icons/logo.png\" alt=\"\" width=\"34\" height=\"34\">Venna</h2><form method=\"post\" action=\"/login\"><p><input type=\"password\" name=\"token\" placeholder=\"API token\" style=\"width:100%\" autofocus></p><button>Log in</button></form>")
-    if failed { b.raw("<p class=\"err\">Wrong token.</p>") }
+    b.raw("<title>")
+    b.text(title)
+    b.raw("</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><main style=\"max-width:380px;margin:12vh auto\"><div class=\"card\"><h2 style=\"margin-top:0;display:flex;gap:8px;align-items:center\"><img src=\"/icons/logo.png\" alt=\"\" width=\"34\" height=\"34\">Venna</h2>")
+}
+
+priv fn auth_end(mut b: http.HtmlBuf, message: str) {
+    if !message.is_empty() {
+        b.raw("<p class=\"err\">")
+        b.text(message)
+        b.raw("</p>")
+    }
     b.raw("</div></main></body></html>")
+}
+
+pub fn login_page(message: str) -> http.SafeHtml {
+    let b = http.HtmlBuf.with_capacity(4_000)
+    auth_start(mut b, "Log in · Venna")
+    b.raw("<form method=\"post\" action=\"/login\"><p><input name=\"user\" autocomplete=\"username\" placeholder=\"Username\" required style=\"width:100%\" autofocus></p><p><input type=\"password\" name=\"password\" autocomplete=\"current-password\" placeholder=\"Password\" required style=\"width:100%\"></p><button>Log in</button></form>")
+    auth_end(mut b, message)
     b.finish()
 }
 
-/// The token from the `venna_token` cookie, or "".
-pub fn cookie_token(req: http.Request) -> str {
+/// First run: create the account. `token_needed`: API_TOKEN is set, so it proves who owns this Venna.
+pub fn setup_page(message: str, token_needed: bool) -> http.SafeHtml {
+    let b = http.HtmlBuf.with_capacity(4_000)
+    auth_start(mut b, "Set up · Venna")
+    b.raw("<p class=\"muted\">Welcome. Create the account you will log in with.</p><form method=\"post\" action=\"/setup\">")
+    if token_needed {
+        b.raw("<p><input type=\"password\" name=\"token\" autocomplete=\"off\" placeholder=\"API token (API_TOKEN from the stack)\" required style=\"width:100%\" autofocus></p>")
+    }
+    b.raw("<p><input name=\"user\" autocomplete=\"username\" placeholder=\"Username\" required maxlength=\"64\" style=\"width:100%\"></p><p><input type=\"password\" name=\"password\" autocomplete=\"new-password\" placeholder=\"Password (10 characters or more)\" required minlength=\"10\" style=\"width:100%\"></p><p><input type=\"password\" name=\"password2\" autocomplete=\"new-password\" placeholder=\"Password again\" required minlength=\"10\" style=\"width:100%\"></p><button>Create account</button></form>")
+    auth_end(mut b, message)
+    b.finish()
+}
+
+/// The value of cookie `name`, or "".
+pub fn cookie_value(req: http.Request, name: str) -> str {
     let raw = req.header("Cookie") ?? ""
     for part in raw.split(";") {
         let p = part.trim()
-        if p.starts_with("$COOKIE=") { return std.text.from_utf8_lossy(p[COOKIE.len() + 1..p.len()]) }
+        if p.starts_with("$name=") { return std.text.from_utf8_lossy(p[name.len() + 1..p.len()]) }
     }
     ""
 }
 
-/// The login cookie: a session value derived from the token (never the token itself).
-/// `Secure` when Venna is reached over https, so it is never sent in clear.
+/// The session from the `venna_token` cookie, or "".
+pub fn cookie_token(req: http.Request) -> str { cookie_value(req, COOKIE) }
+
+pub const DEVICE_COOKIE: str = "venna_device"
+
+/// Kept across log-outs (about five years): marks a browser that logged in before.
+pub fn device_cookie(value: str, secure: bool) -> str {
+    "$DEVICE_COOKIE=$value; Path=/login; HttpOnly; SameSite=Strict; Max-Age=157680000${if secure { "; Secure" } else { "" }}"
+}
+
 pub fn login_cookie(session: str, secure: bool) -> str {
     "$COOKIE=$session; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${if secure { "; Secure" } else { "" }}"
 }
@@ -588,8 +628,13 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     cfg_input(mut b, "score_min_votes", "Votes needed before the LLM writes a profile", c.score_min_votes, "10", "")
     cfg_input(mut b, "score_daily_requests", "Judge requests per day, at most", c.score_daily_requests, "200", "")
     b.raw("</div><div class=\"bar\"><button>Save</button></div></form>")
+    b.raw("<form id=\"accountform\"><div class=\"card\"><h2 style=\"margin-top:0\">Account</h2><p class=\"muted\">Changing the username or password logs out every other device.</p>")
+    b.raw("<p><label>Username<br><input name=\"user\" autocomplete=\"username\" maxlength=\"64\" style=\"width:100%\"")
+    let _ = b.attr("value", s.account.user)
+    b.raw("></label></p><p><label>New password<br><input type=\"password\" name=\"new_password\" autocomplete=\"new-password\" placeholder=\"Leave empty to keep the current one\" style=\"width:100%\"></label></p>")
+    b.raw("<p><label>Current password<br><input type=\"password\" name=\"current_password\" autocomplete=\"current-password\" required style=\"width:100%\"></label></p><div class=\"bar\"><button>Change account</button><button type=\"button\" data-act=\"logoutall\" title=\"Ends every session, on every device, this one included\">Log out everywhere</button></div></div></form>")
     b.raw("<div class=\"card muted\">")
-    b.text("Set in the container: address ${s.public_url}; token ${if s.token.is_empty() { "not set (the app is open to anyone who can reach it)" } else { "set" }}.")
+    b.text("Set in the container: address ${s.public_url}; API token for Homarr, MCP clients and the API (it can read, mark read, save, vote and add feeds, but not delete or change settings).")
     b.raw("</div></main>")
     page_end(mut b)
     b.finish()

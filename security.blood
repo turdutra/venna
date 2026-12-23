@@ -1,12 +1,6 @@
 /// Session cookies, signed item links and response headers.
 namespace venna
 
-/// The login cookie's value: an HMAC of the token, so a leaked cookie does not reveal the token
-/// (which also opens the API).
-pub fn session_value(token: str) -> str {
-    std.enc.hex_str(std.crypto.hmac_sha256(std.bytes.of_str(token), std.bytes.of_str("venna-session-v1")))
-}
-
 /// Signature on `/open/<id>` links: without it nobody can walk through ids to mark items read or
 /// collect article links. 64 bits of an HMAC under a secret kept in the database.
 pub fn open_sig(secret: str, id: i64) -> str {
@@ -37,4 +31,160 @@ pub fn harden(move r: http.Response) -> http.Response {
     r.with_header("X-Content-Type-Options", "nosniff")
         .with_header("Referrer-Policy", "no-referrer")
         .with_header("Content-Security-Policy", CSP)
+}
+
+// ---- the account (username + password) ----
+
+/// The one account, made on the first-run setup page. The password is kept as an Argon2id tag.
+/// `version` goes up when the password changes, which ends every session signed before.
+@derive(Eq, Show, std.Json)
+pub struct Account {
+    pub user: str = ""
+    pub salt: str = ""
+    pub hash: str = ""
+    pub mem_kib: u32 = 19_456
+    pub iterations: u32 = 2
+    pub version: i64 = 0
+}
+
+pub fn has_account(a: Account) -> bool { !a.user.is_empty() && !a.hash.is_empty() }
+
+pub fn load_account(mut db: bsqlite.Database) -> Account needs { std.sys.Fs } fails { StoreError } {
+    let raw = meta_get(mut db, "account")?
+    if raw.is_empty() { return Account {} }
+    std.json.decode<Account>(raw) catch { _ => Account {} }
+}
+
+pub fn save_account(mut db: bsqlite.Database, a: Account) needs { std.sys.Fs } fails { StoreError } {
+    meta_set(mut db, "account", std.json.encode(a))?
+}
+
+priv fn password_tag(password: str, salt_hex: str, mem_kib: u32, iterations: u32) -> str {
+    let salt = (try std.enc.hex_decode_vec(salt_hex)).ok() ?? []
+    let tag = (try std.crypto.argon2id(std.bytes.of_str(password), salt, mem_kib, iterations, 1u32, 32)).ok() ?? []
+    std.enc.hex_str(tag)
+}
+
+/// Why a username or password cannot be used, or "".
+pub fn account_problem(user: str, password: str) -> str {
+    if user.trim().is_empty() || user.len() > 64 || user.contains("\n") || user.contains("\r") { return "Choose a username of 1 to 64 characters." }
+    if password.len() < 10 { return "Choose a password of at least 10 characters." }
+    if password.len() > 1024 { return "That password is too long." }
+    ""
+}
+
+/// A new account record for `user` and `password` (checked with account_problem first);
+/// `.None` when there is no random source for the salt.
+pub fn make_account(user: str, password: str, version: i64) -> Option<Account> needs { std.sys.Random } {
+    let bytes: Option<Vec<u8>> = try std.sys.Random.bytes(16)
+    let .Some(b) = bytes else { return .None }
+    let salt = std.enc.hex_str(b)
+    let a = Account { user: user.trim(), salt: salt.clone(), version }
+    a.hash = password_tag(password, salt, a.mem_kib, a.iterations)
+    .Some(a)
+}
+
+pub fn password_ok(a: Account, user: str, password: str) -> bool {
+    if !has_account(a) || password.len() > 1024 { return false }
+    // The tag is always computed, so a wrong username takes as long as a wrong password.
+    let tag = password_tag(password, a.salt, a.mem_kib, a.iterations)
+    let user_ok = std.crypto.ct_eq(user.trim(), a.user)
+    std.crypto.ct_eq(tag, a.hash) && user_ok
+}
+
+/// Sessions last a year unless the password changes.
+priv const SESSION_SECONDS: i64 = 31_536_000
+
+priv fn session_mac(secret: str, a: Account, issued: i64) -> str {
+    let mac = std.crypto.hmac_sha256(std.bytes.of_str(secret), std.bytes.of_str("session:${a.salt}:${a.hash}:${a.version}:$issued:${a.user}"))
+    std.enc.hex_str(mac[0..20])
+}
+
+/// The cookie value for a login now: `<issued>.<mac>`.
+pub fn session_value(secret: str, a: Account, now: i64) -> str { "$now.${session_mac(secret, a, now)}" }
+
+pub fn session_ok(secret: str, a: Account, cookie: str, now: i64) -> bool {
+    if !has_account(a) || secret.is_empty() { return false }
+    let dot = (try cookie.find(".")).ok() ?? 0
+    if dot == 0 { return false }
+    let issued = std.num.parse_i64(std.text.from_utf8_lossy(cookie[0..dot])) ?? 0
+    if issued <= 0 || issued > now + 300 || now - issued > SESSION_SECONDS { return false }
+    std.crypto.ct_eq(std.text.from_utf8_lossy(cookie[dot + 1..cookie.len()]), session_mac(secret, a, issued))
+}
+
+/// Failure counters: after 10 failures within 10 minutes, the counter's checks are refused until the
+/// window ends. Separate counters keep strangers from locking the owner out: LOGIN_STRANGERS for
+/// browsers that never logged in, LOGIN_DEVICES for browsers with a device cookie (see device_ok), and
+/// ACCOUNT_CHANGES for the current-password check in Settings.
+pub const LOGIN_STRANGERS: str = "login_failures"
+pub const LOGIN_DEVICES: str = "login_failures_device"
+pub const ACCOUNT_CHANGES: str = "account_failures"
+
+pub fn login_blocked(mut db: bsqlite.Database, counter: str, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let raw = meta_get(mut db, counter)?
+    let comma = (try raw.find(",")).ok() ?? 0
+    if comma == 0 { return false }
+    let count = std.num.parse_i64(std.text.from_utf8_lossy(raw[0..comma])) ?? 0
+    let since = std.num.parse_i64(std.text.from_utf8_lossy(raw[comma + 1..raw.len()])) ?? 0
+    count >= 10 && now - since < 600
+}
+
+pub fn record_login(mut db: bsqlite.Database, counter: str, ok: bool, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    if ok { return meta_set(mut db, counter, "")? }
+    let raw = meta_get(mut db, counter)?
+    let comma = (try raw.find(",")).ok() ?? 0
+    let count = if comma == 0 { 0 } else { std.num.parse_i64(std.text.from_utf8_lossy(raw[0..comma])) ?? 0 }
+    let since = if comma == 0 { now } else { std.num.parse_i64(std.text.from_utf8_lossy(raw[comma + 1..raw.len()])) ?? now }
+    if now - since >= 600 { meta_set(mut db, counter, "1,$now")? } else { meta_set(mut db, counter, "${count + 1},$since")? }
+}
+
+/// A browser that has logged in before keeps a signed device cookie (also after logging out), so its
+/// failed logins count apart from strangers'. Value: `<random>.<mac>`.
+pub fn device_value(secret: str) -> Option<str> needs { std.sys.Random } {
+    let bytes: Option<Vec<u8>> = try std.sys.Random.bytes(16)
+    let .Some(b) = bytes else { return .None }
+    let id = std.enc.hex_str(b)
+    let mac = std.crypto.hmac_sha256(std.bytes.of_str(secret), std.bytes.of_str("device:$id"))
+    .Some("$id.${std.enc.hex_str(mac[0..16])}")
+}
+
+pub fn device_ok(secret: str, value: str) -> bool {
+    let dot = (try value.find(".")).ok() ?? 0
+    if dot != 32 || secret.is_empty() { return false }
+    let id = std.text.from_utf8_lossy(value[0..dot])
+    let mac = std.crypto.hmac_sha256(std.bytes.of_str(secret), std.bytes.of_str("device:$id"))
+    std.crypto.ct_eq(std.text.from_utf8_lossy(value[dot + 1..value.len()]), std.enc.hex_str(mac[0..16]))
+}
+
+/// `host` of a Host header or URL authority, lowercase, without the port.
+pub fn host_name(authority: str) -> str {
+    let a = std.text.ascii_lower_str(authority.trim())
+    if a.starts_with("[") {
+        let end = (try a.find("]")).ok() ?? 0
+        return if end > 0 { std.text.from_utf8_lossy(a[0..end + 1]) } else { a }
+    }
+    let colon = (try a.find(":")).ok() ?? a.len()
+    std.text.from_utf8_lossy(a[0..colon])
+}
+
+/// An IPv4 or IPv6 literal: a name a DNS-rebinding page cannot use.
+priv fn is_ip_literal(h: str) -> bool {
+    if h.starts_with("[") { return true }
+    if h.is_empty() { return false }
+    for i in 0..h.len() {
+        let c = h.byte(i)
+        if !((c >= 48u8 && c <= 57u8) || c == 46u8) { return false }
+    }
+    true
+}
+
+/// Requests must name Venna's own host (PUBLIC_URL), an IP address or localhost: a page whose name
+/// was pointed at the LAN address (DNS rebinding) sends its own name and is refused.
+pub fn host_allowed(host_header: str, public_url: str) -> bool {
+    let h = host_name(host_header)
+    let rest = if public_url.starts_with("https://") { std.text.from_utf8_lossy(public_url[8..public_url.len()]) }
+        else if public_url.starts_with("http://") { std.text.from_utf8_lossy(public_url[7..public_url.len()]) } else { public_url.clone() }
+    let slash = (try rest.find("/")).ok() ?? rest.len()
+    let own = host_name(std.text.from_utf8_lossy(rest[0..slash]))
+    !h.is_empty() && (h == own || h == "localhost" || is_ip_literal(h))
 }

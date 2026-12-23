@@ -15,8 +15,10 @@ pub struct Settings {
     pub keep_unread_days: u64 = 30
     pub max_items_per_feed: u64 = 1000
     pub scoring: ScoringConfig = ScoringConfig {}
-    /// Signs /open links; loaded from the database at startup.
+    /// Signs /open links and sessions; loaded from the database at startup.
     pub open_secret: str = ""
+    /// The login account (made on /setup); loaded for each request.
+    pub account: Account = Account {}
 }
 
 priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
@@ -205,6 +207,12 @@ priv const APP_ICON: u32 = 32
 priv const SCORING: u32 = 18
 priv const SCORE_NOW: u32 = 19
 priv const UI_SETTINGS: u32 = 28
+priv const SETUP_PAGE: u32 = 35
+priv const SETUP: u32 = 36
+priv const PUT_ACCOUNT: u32 = 50
+priv const MCP: u32 = 51
+priv const MCP_NO_STREAM: u32 = 52
+priv const LOGOUT_ALL: u32 = 53
 priv const GET_SETTINGS: u32 = 48
 priv const PUT_SETTINGS: u32 = 49
 
@@ -237,6 +245,12 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Post, path: "/logout", id: LOGOUT },
         Route { method: .Get, path: "/app.css", id: APP_CSS },
         Route { method: .Get, path: "/app.js", id: APP_JS },
+        Route { method: .Get, path: "/setup", id: SETUP_PAGE },
+        Route { method: .Post, path: "/setup", id: SETUP },
+        Route { method: .Put, path: "/api/account", id: PUT_ACCOUNT },
+        Route { method: .Post, path: "/api/account/logout-all", id: LOGOUT_ALL },
+        Route { method: .Post, path: "/mcp", id: MCP },
+        Route { method: .Get, path: "/mcp", id: MCP_NO_STREAM },
         Route { method: .Get, path: "/login", id: LOGIN_PAGE },
         Route { method: .Post, path: "/login", id: LOGIN },
         Route { method: .Get, path: "/manifest.webmanifest", id: APP_MANIFEST },
@@ -273,6 +287,12 @@ priv struct Vote { value: i64 = 0 }
 
 @derive(std.Json)
 priv struct NewProfile { text: str = "" }
+
+@derive(std.Json)
+priv struct AccountChange { current_password: str = "", user: str = "", new_password: str = "" }
+
+@derive(std.Json)
+priv struct AccountInfo { user: str }
 
 @derive(std.Json)
 priv struct Draft { text: str }
@@ -320,7 +340,7 @@ priv fn num(q: Option<str>, fallback: u64) -> u64 {
 
 /// Answer one API request.
 priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: http.Request) -> http.Response
-    needs { DiscoverNeeds, std.tasks.Tasks } fails { Problem, StoreError }
+    needs { DiscoverNeeds, std.tasks.Tasks, std.sys.Stdio } fails { Problem, StoreError }
 {
     if route == FEEDS {
         return http.Response.json(200, Shared.with_mutex(db) { mut d => list_feeds(mut d)? })
@@ -330,7 +350,10 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         let url = nf.url.trim()
         if !is_url(url) { fail Problem { status: 422, message: "url must start with http:// or https://" } }
         let now = now_s()
-        let id = Shared.with_mutex(db) { mut d => add_feed(mut d, url, now)? }
+        // Without a browser login (the API token), only public addresses: the token may sit in an agent
+        // that reads untrusted text.
+        let browser = logged_in(req, s, now)
+        let id = Shared.with_mutex(db) { mut d => if browser { add_feed(mut d, url, now)? } else { add_feed_public(mut d, url, now)? } }
         let first = poll_feed(db, id, url)
         return http.Response.json(201, Created { id, poll: .Some(first) })
     }
@@ -347,7 +370,8 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     }
     if route == DISCOVER {
         let nf: NewFeed = body(req)?
-        return http.Response.json(200, discover(nf.url))
+        if logged_in(req, s, now_s()) { return http.Response.json(200, discover(nf.url)) }
+        return http.Response.json(200, discover_public(nf.url, now_s() + DISCOVER_SECONDS))
     }
     if route == OPML_EXPORT {
         let now = now_s()
@@ -403,6 +427,62 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
             return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, text, by, now)? })
         }
         return http.Response.json(200, Draft { text })
+    }
+    if route == MCP {
+        // After initialize, clients name the negotiated revision in this header.
+        let asked = req.header("MCP-Protocol-Version") ?? ""
+        if !asked.is_empty() {
+            let known = false
+            for v in mcp_versions() { if v == asked { known = true } }
+            if !known { fail Problem { status: 400, message: "unsupported MCP-Protocol-Version $asked" } }
+        }
+        return match mcp_handle(s, db, req.body_bytes()) {
+            .Some(reply) => http.Response.text(200, reply).with_content_type("application/json"),
+            .None => http.Response.empty(202),
+        }
+    }
+    // No server-sent event stream: everything is answered in the POST reply.
+    if route == MCP_NO_STREAM { return http.Response.empty(405).with_header("Allow", "POST") }
+    if route == PUT_ACCOUNT {
+        let c: AccountChange = body(req)?
+        let now = now_s()
+        if (Shared.with_mutex(db) { mut d => login_blocked(mut d, ACCOUNT_CHANGES, now)? }) { fail Problem { status: 429, message: "too many wrong passwords; try again in 10 minutes" } }
+        let ok = password_ok(s.account, s.account.user, c.current_password)
+        Shared.with_mutex(db) { mut d => record_login(mut d, ACCOUNT_CHANGES, ok, now)? }
+        if !ok { fail Problem { status: 403, message: "the current password is wrong" } }
+        let user = if c.user.trim().is_empty() { s.account.user.clone() } else { c.user.trim() }
+        let why = account_problem(user, if c.new_password.is_empty() { "unchanged-password" } else { c.new_password })
+        if !why.is_empty() { fail Problem { status: 400, message: why } }
+        let changed: Option<Account> = if c.new_password.is_empty() {
+            let kept = s.account.clone()
+            kept.user = user
+            kept.version = s.account.version + 1
+            .Some(kept)
+        } else { make_account(user, c.new_password, s.account.version + 1) }
+        let .Some(a) = changed else { fail Problem { status: 500, message: "no random source on this host" } }
+        // Another change saved meanwhile: refuse rather than silently overwrite it.
+        let saved = Shared.with_mutex(db) { mut d =>
+            if load_account(mut d)?.version != s.account.version { false } else {
+                save_account(mut d, a)?
+                true
+            }
+        }
+        if !saved { fail Problem { status: 409, message: "the account was changed meanwhile; reload and try again" } }
+        // Every other session ends; this browser gets a fresh one.
+        return with_session(http.Response.json(200, AccountInfo { user: a.user.clone() }), s, a, now)
+    }
+    if route == LOGOUT_ALL {
+        // A new version ends every session, this one included.
+        let a = s.account.clone()
+        a.version = s.account.version + 1
+        let saved = Shared.with_mutex(db) { mut d =>
+            if load_account(mut d)?.version != s.account.version { false } else {
+                save_account(mut d, a)?
+                true
+            }
+        }
+        if !saved { fail Problem { status: 409, message: "the account was changed meanwhile; reload and try again" } }
+        return http.Response.no_content().with_header("Set-Cookie", logout_cookie())
     }
     if route == GET_SETTINGS {
         return http.Response.json(200, config_view(Shared.with_mutex(db) { mut d => load_config(mut d)? }))
@@ -460,7 +540,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     if route == SET_READ || route == SET_STAR {
         let id = id_param(req)?
         let v: Flag = body(req)?
-        let found = Shared.with_mutex(db) { mut d => if route == SET_READ { set_read(mut d, id, v.value)? } else { set_starred(mut d, id, v.value)? } }
+        let found = Shared.with_mutex(db) { mut d => if route == SET_READ { set_read(mut d, id, v.value, now_s())? } else { set_starred(mut d, id, v.value, now_s())? } }
         if !found { fail Problem { status: 404, message: "no item $id" } }
         return http.Response.no_content()
     }
@@ -476,7 +556,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     if route == VOTE {
         let id = id_param(req)?
         let v: Vote = body(req)?
-        let found = Shared.with_mutex(db) { mut d => set_vote(mut d, id, v.value)? }
+        let found = Shared.with_mutex(db) { mut d => set_vote(mut d, id, v.value, now_s())? }
         if !found { fail Problem { status: 404, message: "no item $id" } }
         return http.Response.no_content()
     }
@@ -484,7 +564,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         let r: ReadAll = body(req)?
         if !r.ids.is_empty() {
             if r.ids.len() > 500 { fail Problem { status: 422, message: "at most 500 ids at once" } }
-            let n = Shared.with_mutex(db) { mut d => mark_ids_read(mut d, r.ids)? }
+            let n = Shared.with_mutex(db) { mut d => mark_ids_read(mut d, r.ids, true, now_s())? }
             return http.Response.json(200, Count { count: n })
         }
         let before = if r.before == 0 { now_s() } else { r.before }
@@ -544,9 +624,32 @@ priv fn open_item(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http.Re
     http.Response.empty(302).with_header("Location", if link.is_empty() { "/" } else { link }).with_header("Cache-Control", "no-store")
 }
 
-/// Whether the browser's login cookie carries the token (always true without a token).
-priv fn logged_in(req: http.Request, token: str) -> bool {
-    token.is_empty() || std.crypto.ct_eq(cookie_token(req), session_value(token))
+/// A browser with a valid session cookie (made by /login or /setup).
+priv fn logged_in(req: http.Request, s: Settings, now: i64) -> bool {
+    session_ok(s.open_secret, s.account, cookie_token(req), now)
+}
+
+priv fn form_field(form: str, key: str) -> str { (try std.url.query_param(form, key)).ok() ?? "" }
+
+priv fn with_session(move r: http.Response, s: Settings, a: Account, now: i64) -> http.Response {
+    r.with_added_header("Set-Cookie", login_cookie(session_value(s.open_secret, a, now), s.public_url.starts_with("https://")))
+}
+
+/// Gives the browser a device cookie unless it already has a valid one.
+priv fn with_device(move r: http.Response, s: Settings, req: http.Request) -> http.Response needs { std.sys.Random } {
+    if device_ok(s.open_secret, cookie_value(req, DEVICE_COOKIE)) { return r }
+    let made = device_value(s.open_secret)
+    let .Some(v) = made else { return r }
+    r.with_added_header("Set-Cookie", device_cookie(v, s.public_url.starts_with("https://")))
+}
+
+/// Routes the bearer token (Homarr, MCP clients) may not use: they need a browser session. The token
+/// reads, marks read, stars, votes and adds feeds; it cannot delete, change settings or the account,
+/// or spend the LLM budget.
+priv fn needs_session(route: u32) -> bool {
+    route == GET_SETTINGS || route == PUT_SETTINGS || route == PUT_ACCOUNT || route == LOGOUT_ALL
+        || route == DELETE_FEED || route == DELETE_STREAM || route == SAVE_STREAM || route == OPML_IMPORT
+        || route == SAVE_PROFILE || route == GEN_PROFILE || route == SUGGEST || route == SCORE_NOW
 }
 
 priv fn see_other(to: str) -> http.Response {
@@ -569,17 +672,48 @@ priv fn view_of(req: http.Request) -> View {
 
 /// HTML pages and login.
 priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: http.Request) -> http.Response
-    needs { std.sys.Fs, std.sys.Clock } fails { StoreError }
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { StoreError }
 {
-    if route == LOGIN_PAGE { return http.Response.html(200, login_page(false)) }
+    let now = now_s()
     if route == LOGOUT { return see_other("/login").with_header("Set-Cookie", logout_cookie()).with_header("Clear-Site-Data", "\"cache\"") }
-    if route == LOGIN {
+    // First run: whoever holds API_TOKEN (set in the container) creates the account.
+    if route == SETUP_PAGE || route == SETUP {
+        if has_account(s.account) { return see_other("/login") }
+        if route == SETUP_PAGE { return http.Response.html(200, setup_page("", true)).with_header("Cache-Control", "no-store") }
         let form = std.text.from_utf8_lossy(req.body_bytes())
-        let given = (try std.url.query_param(form, "token")).ok() ?? ""
-        if !s.token.is_empty() && !std.crypto.ct_eq(given, s.token) { return http.Response.html(401, login_page(true)) }
-        return see_other("/").with_header("Set-Cookie", login_cookie(session_value(given), s.public_url.starts_with("https://")))
+        let user = form_field(form, "user")
+        let password = form_field(form, "password")
+        let why = if !std.crypto.ct_eq(form_field(form, "token"), s.token) { "The API token is wrong: it is API_TOKEN from the stack's environment." }
+            else if password != form_field(form, "password2") { "The two passwords differ." }
+            else { account_problem(user, password) }
+        if !why.is_empty() { return http.Response.html(400, setup_page(why, true)) }
+        let made_account = make_account(user, password, 1)
+        let .Some(a) = made_account else { return http.Response.html(500, setup_page("No random source on this host; cannot create the account.", true)) }
+        let made = Shared.with_mutex(db) { mut d =>
+            // Two setups at once: the first one wins.
+            if has_account(load_account(mut d)?) { false } else {
+                save_account(mut d, a)?
+                true
+            }
+        }
+        if !made { return see_other("/login") }
+        return with_device(with_session(see_other("/"), s, a, now), s, req)
     }
-    if !logged_in(req, s.token) { return see_other("/login") }
+    if !has_account(s.account) { return see_other("/setup") }
+    if route == LOGIN_PAGE { return http.Response.html(200, login_page("")).with_header("Cache-Control", "no-store") }
+    if route == LOGIN {
+        // Browsers that logged in before count their failures apart from strangers'.
+        let counter = if device_ok(s.open_secret, cookie_value(req, DEVICE_COOKIE)) { LOGIN_DEVICES } else { LOGIN_STRANGERS }
+        if (Shared.with_mutex(db) { mut d => login_blocked(mut d, counter, now)? }) {
+            return http.Response.html(429, login_page("Too many failed logins. Try again in 10 minutes."))
+        }
+        let form = std.text.from_utf8_lossy(req.body_bytes())
+        let ok = password_ok(s.account, form_field(form, "user"), form_field(form, "password"))
+        Shared.with_mutex(db) { mut d => record_login(mut d, counter, ok, now)? }
+        if !ok { return http.Response.html(401, login_page("Wrong username or password.")) }
+        return with_device(with_session(see_other("/"), s, s.account, now), s, req)
+    }
+    if !logged_in(req, s, now) { return see_other("/login") }
     let now = now_s()
     let page = if route == UI_FEEDS {
         Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now)? }
@@ -606,6 +740,10 @@ priv fn is_slow(route: u32) -> bool {
         || route == HN_COMMENTS || route == GEN_PROFILE || route == SCORE_NOW
 }
 
+/// Password checks (Argon2id, about 19 MB and 25 ms each) have slots of their own, so slow downloads
+/// cannot block logging in.
+priv fn is_password_check(route: u32) -> bool { route == LOGIN || route == SETUP || route == PUT_ACCOUNT }
+
 priv const SLOW_LIMIT: u64 = 3
 
 /// Host of an Origin header value (`https://host:port` -> `host:port`).
@@ -627,21 +765,46 @@ priv fn cross_site_write(req: http.Request, s: Settings) -> bool {
     host != (req.header("Host") ?? "") && host != origin_host(s.public_url)
 }
 
-priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared<std.sync.Atomic<u64>>): http.WorkerHandler
+priv fn take_slot(slots: Shared<std.sync.Atomic<u64>>) -> bool {
+    let before = Shared.with(slots) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_add(1, std.sync.Ordering.AcqRel) }
+    if before < SLOW_LIMIT { return true }
+    let _ = Shared.with(slots) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) }
+    false
+}
+
+priv fn give_slot(slots: Shared<std.sync.Atomic<u64>>) {
+    let _ = Shared.with(slots) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) }
+}
+
+priv fn is_public(route: u32) -> bool {
+    route == SERVE_STREAM || route == OPEN || route == APP_CSS || route == APP_JS || route == APP_MANIFEST
+        || route == APP_SW || route == APP_ICON || (route >= UI_HOME && route < PROFILE)
+}
+
+priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared<std.sync.Atomic<u64>>, checks: Shared<std.sync.Atomic<u64>>): http.WorkerHandler
     needs { DiscoverNeeds, std.tasks.Tasks, std.sys.Stdio }
 {
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let route = meta.route_id
         if route == HEALTH { return http.Outcome.Reply(http.Response.json(200, Health { ok: true })) }
         let settings = current_settings(db, base)
+        if !host_allowed(req.header("Host") ?? "", settings.public_url) {
+            return http.Outcome.Reply(harden(error(421, "this Venna answers at ${settings.public_url} (set PUBLIC_URL to the address you use), an IP address or localhost")))
+        }
         if cross_site_write(req, settings) { return http.Outcome.Reply(harden(error(403, "cross-site request refused"))) }
-        let limited = is_slow(route)
-        if limited {
-            let before = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_add(1, std.sync.Ordering.AcqRel) }
-            if before >= SLOW_LIMIT {
-                let _ = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) }
-                return http.Outcome.Reply(harden(error(503, "busy with other slow requests, try again shortly").with_header("Retry-After", "5")))
-            }
+        // The API takes the browser's session, or the bearer token for what the token may do. Checked
+        // before a slow slot is taken, so refused requests cannot use up the slots.
+        if !is_public(route) && !logged_in(req, settings, now_s()) {
+            if needs_session(route) { return http.Outcome.Reply(harden(error(401, "log in with the browser for this; the API token cannot do it"))) }
+            if refuse(req, settings.token) is .Some(no) { return http.Outcome.Reply(harden(no)) }
+        }
+        let pw = is_password_check(route)
+        // MCP takes a slot only for a call that downloads (subscribe).
+        let limited = is_slow(route) || pw || (route == MCP && mcp_wants_network(req.body_bytes()))
+        if limited && !(if pw { take_slot(checks) } else { take_slot(slow) }) {
+            if route == MCP { return http.Outcome.Reply(harden(http.Response.text(200, mcp_busy(req.body_bytes())).with_content_type("application/json"))) }
+            if route == LOGIN { return http.Outcome.Reply(harden(http.Response.html(503, login_page("Busy, try again in a few seconds.")).with_header("Retry-After", "5"))) }
+            return http.Outcome.Reply(harden(error(503, "busy with other slow requests, try again shortly").with_header("Retry-After", "5")))
         }
         let reply = try {
             if route == SERVE_STREAM { serve_stream(settings, db, req)? }
@@ -652,13 +815,7 @@ priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared
             else if route == APP_SW { web_app_file("/sw.js", "") }
             else if route == APP_ICON { web_app_file("", param(req, 0)) }
             else if route >= UI_HOME && route < PROFILE { ui(settings, db, route, req)? }
-            else {
-                // The API takes the bearer token (Homarr, MCP clients) or the browser's login cookie.
-                if !logged_in(req, settings.token) {
-                    if refuse(req, settings.token) is .Some(no) { return http.Outcome.Reply(harden(no)) }
-                }
-                answer(settings, db, route, req)?
-            }
+            else { answer(settings, db, route, req)? }
         } catch {
             Problem { status, message } => error(status, message),
             StoreError { detail } => {
@@ -667,7 +824,7 @@ priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared
                 error(500, "database error")
             },
         }
-        if limited { let _ = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) } }
+        if limited { if pw { give_slot(checks) } else { give_slot(slow) } }
         http.Outcome.Reply(harden(reply))
     }
 }
@@ -684,8 +841,12 @@ pub fn claim_job(mut d: bsqlite.Database, key: str, now: i64) -> bool needs { st
 /// `venna serve`.
 pub fn serve_command() -> u8 needs { std.sys.Host, http.Client, http.HostLookup, std.tasks.Tasks } {
     let s = settings()
-    if s.token == "change-me" {
-        std.sys.Stdio.eprintln("venna: API_TOKEN is still the example value 'change-me'; set a real one (openssl rand -hex 24)")
+    if s.token == "change-me" || s.token.len() < 24 {
+        std.sys.Stdio.eprintln("venna: set API_TOKEN to a random value of 24 characters or more (openssl rand -hex 24); it protects setup, the API and MCP")
+        return 1u8
+    }
+    if !s.public_url.starts_with("https://") && !s.public_url.starts_with("http://") {
+        std.sys.Stdio.eprintln("venna: PUBLIC_URL must start with https:// or http:// (got '${s.public_url}')")
         return 1u8
     }
     let _ = try std.sys.Fs.make_dir_all(s.data_dir)
@@ -718,14 +879,12 @@ pub fn serve_command() -> u8 needs { std.sys.Host, http.Client, http.HostLookup,
         let _ = try meta_set(mut d, "poll_since", "0")
         let _ = try meta_set(mut d, "scoring_since", "0")
     }
-    if s.token.is_empty() {
-        std.sys.Stdio.eprintln("venna: WARNING: API_TOKEN is not set; the web UI and API are open to anyone who can reach this port")
-    }
     let slow = Shared.new_atomic<u64>(0)
+    let checks = Shared.new_atomic<u64>(0)
     std.sys.Stdio.eprintln("venna: serving on port ${port()}, data in ${s.data_dir}, feeds at ${s.public_url}/streams/<name>.rss")
     scope {
         let poller = fork { poll_forever(db, s) }
-        let code: u8 = provide { Rss(s, db, slow) } {
+        let code: u8 = provide { Rss(s, db, slow, checks) } {
             try {
                 serve(port(), routes(), move signals)?
                 0u8
@@ -741,6 +900,7 @@ pub fn serve_command() -> u8 needs { std.sys.Host, http.Client, http.HostLookup,
         poller.join_ok()
     }
     Shared.release_atomic(move slow)
+    Shared.release_atomic(move checks)
     Shared.release_mutex_with(move db) { move d => bsqlite.Database.close(move d) }
     0u8
 }

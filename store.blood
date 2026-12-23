@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS items_starred ON items (starred, published);
 CREATE INDEX IF NOT EXISTS items_vote ON items (vote, published);
 "
 
-priv const MIGRATIONS: [str; 15] = [
+priv const MIGRATIONS: [str; 16] = [
     "ALTER TABLE items ADD COLUMN vote INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE items ADD COLUMN score INTEGER NOT NULL DEFAULT -1",
     "ALTER TABLE items ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
@@ -95,6 +95,9 @@ priv const MIGRATIONS: [str; 15] = [
     "ALTER TABLE feeds ADD COLUMN last_modified TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE feeds ADD COLUMN last_ok INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE feeds ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0",
+    // 1: the feed came from the API token or MCP (not a browser login), so it is fetched from public
+    // addresses only, also if its name later points into the LAN.
+    "ALTER TABLE feeds ADD COLUMN public_only INTEGER NOT NULL DEFAULT 0",
 ]
 
 @derive(Eq, Show)
@@ -264,6 +267,14 @@ pub fn add_feed(mut db: bsqlite.Database, url: str, now: i64) -> i64 needs { std
     cell_int(rs, 0, 0)
 }
 
+/// Subscribe on behalf of the API token or MCP: a new feed is marked public-only. An existing feed
+/// (perhaps a LAN feed added in the web UI) keeps its setting.
+pub fn add_feed_public(mut db: bsqlite.Database, url: str, now: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "INSERT OR IGNORE INTO feeds (url, added, public_only) VALUES (?, ?, 1)", [text(url), int(now)])?
+    let rs = select(mut db, "SELECT id FROM feeds WHERE url = ?", [text(url)])?
+    cell_int(rs, 0, 0)
+}
+
 /// Give a feed a name before its first fetch (e.g. from OPML); a fetched title wins later.
 pub fn set_feed_title_if_empty(mut db: bsqlite.Database, id: i64, title: str) needs { std.sys.Fs } fails { StoreError } {
     let _ = run(mut db, "UPDATE feeds SET title = ? WHERE id = ? AND title = ''", [text(title), int(id)])?
@@ -312,7 +323,8 @@ pub fn record_fetch(mut db: bsqlite.Database, id: i64, title_in: str, site_in: s
         let _ = run(mut db, "UPDATE feeds SET title = CASE WHEN ? = '' THEN title ELSE ? END, site = ?, last_fetch = ?, last_error = '' WHERE id = ?",
             [text(title), text(title), text(site), int(now), int(id)])?
     } else {
-        let _ = run(mut db, "UPDATE feeds SET last_fetch = ?, last_error = ? WHERE id = ?", [int(now), text(error), int(id)])?
+        // Errors can quote what a server sent (e.g. a redirect target): keep them short.
+        let _ = run(mut db, "UPDATE feeds SET last_fetch = ?, last_error = ? WHERE id = ?", [int(now), text(shorten(error, 300)), int(id)])?
     }
 }
 
@@ -323,8 +335,9 @@ pub fn set_retry_at(mut db: bsqlite.Database, id: i64, until: i64) needs { std.s
 
 /// The validators of the feed's last successful download.
 pub fn feed_validators(mut db: bsqlite.Database, id: i64) -> Validators needs { std.sys.Fs } fails { StoreError } {
-    let rs = select(mut db, "SELECT etag, last_modified FROM feeds WHERE id = ?", [int(id)])?
-    Validators { etag: cell_str(rs, 0, 0), last_modified: cell_str(rs, 0, 1) }
+    let rs = select(mut db, "SELECT etag, last_modified, public_only FROM feeds WHERE id = ?", [int(id)])?
+    if rs.len() == 0 { return Validators {} }
+    Validators { etag: cell_str(rs, 0, 0), last_modified: cell_str(rs, 0, 1), public_only: cell_int(rs, 0, 2) != 0 }
 }
 
 /// A successful download: remember its validators.
@@ -552,6 +565,13 @@ priv fn list_in_feeds(mut db: bsqlite.Database, q: ItemQuery, since: i64, only: 
     out
 }
 
+/// One item by id.
+pub fn get_item(mut db: bsqlite.Database, id: i64) -> Option<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "${ITEM_COLUMNS}i.id = ?", [int(id)])?
+    if rs.len() == 0 { return .None }
+    .Some(item_row(rs, 0, feed_names(mut db)?))
+}
+
 /// One result row of ITEM_COLUMNS as an ItemRow.
 priv fn item_row(rs: bsqlite.RowSet, r: u64, names: Map<i64, str>) -> ItemRow {
     let id = cell_int(rs, r, 0)
@@ -597,18 +617,23 @@ priv fn group_of(mut db: bsqlite.Database, id: i64) -> i64 needs { std.sys.Fs } 
 }
 
 /// Read or unread for every copy of the item's article. Returns whether the item exists.
-pub fn set_read(mut db: bsqlite.Database, id: i64, read: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+pub fn set_read(mut db: bsqlite.Database, id: i64, read: bool, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
     txn_begin(mut db)?
-    let r = try set_read_rows(mut db, id, read)
+    let r = try set_read_rows(mut db, id, read, now)
     match move r {
         .Ok(found) => { txn_commit(mut db)?; found },
         .Err(e) => { txn_rollback(mut db); fail e },
     }
 }
 
-priv fn set_read_rows(mut db: bsqlite.Database, id: i64, read: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+/// Undoing a flag (read, star, vote) that kept an old item alive: count it as listed `now`, so the
+/// next prune leaves it for two days (time to undo a mistake) instead of deleting it at once.
+priv const GRACE_SQL: str = "UPDATE items SET fetched = ? WHERE id = ? AND fetched < ?"
+
+priv fn set_read_rows(mut db: bsqlite.Database, id: i64, read: bool, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
     let g = group_of(mut db, id)?
     if g == 0 { return false }
+    if !read { let _ = run(mut db, GRACE_SQL, [int(now), int(id), int(now)])? }
     let v = if read { 1i64 } else { 0i64 }
     // bsqlite finds copies through the index only in a SELECT; the same WHERE in an UPDATE scans the table.
     let copies = select(mut db, "SELECT id FROM items WHERE dup_of = ? AND read != ?", [int(g), int(v)])?
@@ -617,16 +642,17 @@ priv fn set_read_rows(mut db: bsqlite.Database, id: i64, read: bool) -> bool nee
     true
 }
 
-pub fn set_starred(mut db: bsqlite.Database, id: i64, starred: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+pub fn set_starred(mut db: bsqlite.Database, id: i64, starred: bool, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    if !starred { let _ = run(mut db, GRACE_SQL, [int(now), int(id), int(now)])? }
     run(mut db, "UPDATE items SET starred = ? WHERE id = ?", [int(if starred { 1 } else { 0 }), int(id)])? > 0
 }
 
-/// Mark exactly these items (and their copies in other feeds) read, in one transaction.
-pub fn mark_ids_read(mut db: bsqlite.Database, ids: Vec<i64>) -> i64 needs { std.sys.Fs } fails { StoreError } {
+/// Mark exactly these items (and their copies in other feeds) read or unread, in one transaction.
+pub fn mark_ids_read(mut db: bsqlite.Database, ids: Vec<i64>, read: bool, now: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
     txn_begin(mut db)?
     let n: i64 = 0
     let r = try {
-        for id in ids { if set_read_rows(mut db, id, true)? { n = n + 1 } }
+        for id in ids { if set_read_rows(mut db, id, read, now)? { n = n + 1 } }
     }
     if r is .Err(e) { txn_rollback(mut db); fail e }
     txn_commit(mut db)?
@@ -674,7 +700,7 @@ pub fn open_item_link(mut db: bsqlite.Database, id: i64) -> Option<str> needs { 
     if link.is_empty() { link = safe_url(cell_str(rs, 0, 1)) }
     txn_begin(mut db)?
     let r = try {
-        let _ = set_read_rows(mut db, id, true)?
+        let _ = set_read_rows(mut db, id, true, 0)?
         let _ = run(mut db, "UPDATE items SET opened = 1 WHERE id = ?", [int(id)])?
     }
     if r is .Err(e) { txn_rollback(mut db); fail e }
@@ -683,8 +709,9 @@ pub fn open_item_link(mut db: bsqlite.Database, id: i64) -> Option<str> needs { 
 }
 
 /// Thumbs up (1), down (-1) or clear (0). Returns whether the item exists.
-pub fn set_vote(mut db: bsqlite.Database, id: i64, vote: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
+pub fn set_vote(mut db: bsqlite.Database, id: i64, vote: i64, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
     let v = if vote > 0 { 1i64 } else if vote < 0 { -1i64 } else { 0i64 }
+    if v == 0 { let _ = run(mut db, GRACE_SQL, [int(now), int(id), int(now)])? }
     run(mut db, "UPDATE items SET vote = ? WHERE id = ?", [int(v), int(id)])? > 0
 }
 

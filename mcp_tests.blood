@@ -1,0 +1,15 @@
+namespace venna
+
+test "mcp: hidden characters are dropped from feed text" {
+    assert mcp_clean("plain café ✓") == "plain café ✓"
+    // Right-to-left override, zero-width space, a Unicode tag character, a control character.
+    assert mcp_clean("a\u{202e}b\u{200b}c\u{e0041}d\u{7}e") == "a b c d e"
+}
+
+test "mcp: only subscribe calls count as slow" {
+    assert mcp_wants_network(std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"subscribe\",\"arguments\":{\"url\":\"x\"}}}"))
+    assert !mcp_wants_network(std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_items\"}}"))
+    assert !mcp_wants_network(std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"))
+    assert !mcp_wants_network(std.bytes.of_str("not json"))
+    assert mcp_busy(std.bytes.of_str("{\"id\":\"a7\",\"method\":\"tools/call\"}")).contains("\"id\":\"a7\"")
+}

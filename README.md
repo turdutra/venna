@@ -21,7 +21,7 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
 ## What it does
 
 - **Feeds**: RSS 2.0, RSS 1.0 (RDF) and Atom, including Latin-1/Windows-1252 feeds. Paste a site address
-  and Venna finds its feed. OPML import and export. A Browse page of ~640 curated, working feeds by topic
+  and Venna finds its feed. OPML import and export. A Browse page of ~600 curated, working feeds by topic
   and country (from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0).
 - **Streams**: named combinations of feeds with optional keyword filters, served as RSS and Atom at
   `/streams/<name>.rss`. The same story from several feeds shows once.
@@ -33,6 +33,8 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
 - **Web app**: a server-rendered reader that installs on phones (manifest, offline copy, icons).
 - **Homarr**: a custom widget with tabs per stream or feed, thumbnails, votes and synced opening
   (`homarr-widget/`).
+- **MCP server**: AI clients (Claude, OpenCode, ...) can list and search items, read them, mark read, save,
+  vote and subscribe (public addresses) through `/mcp`, with the API token (see [docs/deploy.md](docs/deploy.md#5-mcp-clients)).
 - **Extras**: item thumbnails, Hacker News points and top comments, feed suggestions from an LLM
   (each one fetched and checked before it is shown).
 
@@ -44,7 +46,7 @@ cp .env.example .env        # set PUBLIC_URL and API_TOKEN
 docker compose up -d
 ```
 
-Then open `PUBLIC_URL` and log in with the token. Step-by-step instructions (TrueNAS, HTTPS, Homarr) are in
+Then open `PUBLIC_URL`: the first visit asks for the API token and creates your username and password. Step-by-step instructions (TrueNAS, HTTPS, Homarr) are in
 [docs/deploy.md](docs/deploy.md). Everything else (polling, retention, the LLM, the judge) is set in the
 web UI under Settings.
 
@@ -58,7 +60,7 @@ You need Blood 0.0.20 and Clang.
 blood pkg fetch
 blood check && blood test
 blood build venna.main -o venna
-PUBLIC_URL=http://localhost:8080 API_TOKEN=dev DATA_DIR=./data ./venna serve
+PUBLIC_URL=http://localhost:8080 API_TOKEN=dev-token-0123456789abcdef DATA_DIR=./data ./venna serve
 ./venna read https://example.com/feed # print a feed in the terminal
 ```
 
@@ -79,6 +81,8 @@ PUBLIC_URL=http://localhost:8080 API_TOKEN=dev DATA_DIR=./data ./venna serve
 | `app.blood`, `server.blood` | Settings, poller, HTTP API |
 | `ui.blood`, `pwa.blood`, `widget.blood`, `export.blood` | Web UI, phone app, Homarr data, served feeds |
 | `profile.blood`, `scoring.blood`, `llm.blood` | Taste profile, scoring, model clients |
+| `config.blood`, `security.blood` | Settings page storage, account and sessions, signed links |
+| `mcp.blood` | MCP server |
 | `hn.blood` | Hacker News comments |
 
 ## License

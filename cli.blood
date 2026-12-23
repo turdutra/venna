@@ -1,6 +1,7 @@
 namespace venna
 
 const USAGE: str = "usage: venna serve            run the web app (settings from the environment)
+       venna reset-account    forget the login account (run while Venna is stopped); setup runs again
        venna read [-n N] [-s] [-f FEEDLIST] URL|FILE...
   -n N        items to show per feed (default 10, 0 = all)
   -s          show a one-line summary under each item
@@ -112,6 +113,28 @@ pub fn read_command(args: Vec<str>) -> u8 needs { DiscoverNeeds, std.sys.Stdio }
     0u8
 }
 
+/// `venna reset-account`: for a forgotten password. Sessions signed for the old account stay invalid,
+/// because the signature covers the password hash.
+fn reset_account_command() -> u8 needs { std.sys.Host } {
+    let path = std.path.join(settings().data_dir, "venna.db")
+    let opened = try open_store(path)
+    let database = match move opened {
+        .Ok(d) => d,
+        .Err(StoreError { detail }) => {
+            std.sys.Stdio.eprintln("venna: cannot open $path: $detail (is Venna still running?)")
+            return 1u8
+        },
+    }
+    let done = try meta_set(mut database, "account", "")
+    bsqlite.Database.close(move database)
+    if done.is_err() {
+        std.sys.Stdio.eprintln("venna: could not reset the account")
+        return 1u8
+    }
+    std.sys.Stdio.eprintln("venna: account removed; start Venna and open it to run setup again (API_TOKEN needed)")
+    0u8
+}
+
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
     let verb = args.get_cloned(0) ?? ""
@@ -121,6 +144,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         if verb == "read" { return read_command(rest) }
         if verb == "bench-db" && rest.len() == 1 { return bench_db_command(rest[0]) }
         if verb == "serve" || verb == "" { return serve_command() }
+        if verb == "reset-account" { return reset_account_command() }
         std.sys.Stdio.eprintln(USAGE)
         2u8
     }

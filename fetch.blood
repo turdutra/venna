@@ -22,7 +22,8 @@ pub struct Fetched {
 }
 
 /// What we know about a feed from its last successful download.
-pub struct Validators { pub etag: str = "", pub last_modified: str = "" }
+/// `public_only`: the feed was added through the API token or MCP; fetch it from public addresses only.
+pub struct Validators { pub etag: str = "", pub last_modified: str = "", pub public_only: bool = false }
 
 
 pub fn is_url(s: str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
@@ -160,7 +161,7 @@ pub fn fetch_hops(start: str, v: Validators, public_only: bool) -> Fetched needs
 
 /// The poller's fetch: conditional on what the last download told us.
 pub fn fetch_feed(url: str, v: Validators) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
-    fetch_hops(url, v, false)?
+    fetch_hops(url, v, v.public_only)?
 }
 
 /// The server's fetch: web URLs only (never a local file), the reader's own choice of address.

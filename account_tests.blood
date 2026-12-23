@@ -1,0 +1,93 @@
+namespace venna
+
+test "account: password check, sessions end on change" {
+    provide { std.sys.Host } {
+        let a = make_account(" arthur ", "correct horse battery", 1) ?? Account {}
+        assert a.user == "arthur" && has_account(a)
+        assert !a.hash.contains("correct")
+        assert password_ok(a, "arthur", "correct horse battery")
+        assert !password_ok(a, "arthur", "correct horse batterz")
+        assert !password_ok(a, "someone", "correct horse battery")
+        assert !password_ok(Account {}, "", "")
+        // Same password, new salt: a different tag.
+        assert (make_account("arthur", "correct horse battery", 1) ?? Account {}).hash != a.hash
+
+        let secret = "s3cr3t-s3cr3t-s3cr3t-s3cr3t-s3cr3t"
+        let now: i64 = 1_798_000_000
+        let c = session_value(secret, a, now)
+        assert session_ok(secret, a, c, now + 3600)
+        assert !session_ok(secret, a, c, now + 400 * 86400)
+        assert !session_ok("other-secret", a, c, now)
+        assert !session_ok(secret, a, "", now) && !session_ok(secret, a, "123", now) && !session_ok(secret, a, "x.y", now)
+        // Tampering with the issue time breaks the signature.
+        assert !session_ok(secret, a, "${now + 1}${std.text.from_utf8_lossy(c[10..c.len()])}", now)
+        // A password change (new version) ends old sessions.
+        let b = make_account("arthur", "another long password", 2) ?? Account {}
+        assert !session_ok(secret, b, c, now)
+        assert !session_ok(secret, Account {}, c, now)
+    }
+}
+
+test "account: username and password rules" {
+    assert account_problem("arthur", "0123456789") == ""
+    assert account_problem("", "0123456789") != ""
+    assert account_problem("arthur", "short") != ""
+    assert account_problem("a\nb", "0123456789") != ""
+}
+
+fn account_store(mut db: bsqlite.Database) needs { std.sys.Fs, std.sys.Random } fails { StoreError } {
+    assert !has_account(load_account(mut db)?)
+    let a = make_account("arthur", "correct horse battery", 1) ?? Account {}
+    save_account(mut db, a)?
+    assert load_account(mut db)? == a
+    let now: i64 = 1_798_000_000
+    for _ in 0..9 { record_login(mut db, LOGIN_STRANGERS, false, now)? }
+    assert !login_blocked(mut db, LOGIN_STRANGERS, now)?
+    record_login(mut db, LOGIN_STRANGERS, false, now + 1)?
+    assert login_blocked(mut db, LOGIN_STRANGERS, now + 2)?
+    // Strangers' failures do not block browsers that logged in before, nor account changes.
+    assert !login_blocked(mut db, LOGIN_DEVICES, now + 2)? && !login_blocked(mut db, ACCOUNT_CHANGES, now + 2)?
+    // The block lasts 10 minutes from the first failure.
+    assert !login_blocked(mut db, LOGIN_STRANGERS, now + 601)?
+    record_login(mut db, LOGIN_STRANGERS, true, now + 2)?
+    assert !login_blocked(mut db, LOGIN_STRANGERS, now + 3)?
+}
+
+test "account: stored, failed logins throttled" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna")?
+        let path = std.path.join(dir.path(), "rss.db")
+        let outcome = try {
+            let db = open_store(path)?
+            let r = try account_store(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        outcome?
+    }
+}
+
+test "account: device cookies and host names" {
+    provide { std.sys.Host } {
+        let secret = "s3cr3t-s3cr3t-s3cr3t-s3cr3t-s3cr3t"
+        let d = device_value(secret) ?? ""
+        assert device_ok(secret, d)
+        assert !device_ok("other", d) && !device_ok(secret, "") && !device_ok(secret, "abc.def")
+        assert !device_ok(secret, "${std.text.from_utf8_lossy(d[0..31])}0.${std.text.from_utf8_lossy(d[33..d.len()])}")
+    }
+    let pub_url = "https://rss.example.top"
+    assert host_allowed("rss.example.top", pub_url) && host_allowed("RSS.example.top:443", pub_url)
+    assert host_allowed("172.16.0.1:8095", pub_url) && host_allowed("localhost:8080", pub_url) && host_allowed("[fd00::1]:8095", pub_url)
+    assert !host_allowed("evil.example", pub_url) && !host_allowed("", pub_url) && !host_allowed("rss.example.top.evil.example", pub_url)
+    assert host_allowed("nas:8095", "http://nas:8095/")
+}
+
+test "settings: huge numbers are refused or capped" {
+    let base = Settings { data_dir: "/data", public_url: "https://v.test", token: "t" }
+    assert merge_config(Config {}, ConfigUpdate { config: Config { keep_days: "18446744073709551615" } }) is .Err(_)
+    assert merge_config(Config {}, ConfigUpdate { config: Config { poll_minutes: "1000001" } }) is .Err(_)
+    // A stored value from before the limit is capped when applied.
+    let s = apply_config(base, Config { keep_days: "18446744073709551615", score_daily_requests: "9223372036854775807" })
+    assert s.keep_days == 1_000_000 && s.scoring.daily_requests == 1_000_000
+}
