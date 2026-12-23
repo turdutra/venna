@@ -691,9 +691,13 @@ pub fn serve_command() -> u8 needs { std.sys.Host, http.Client, http.HostLookup,
     let _ = try std.sys.Fs.make_dir_all(s.data_dir)
     let path = std.path.join(s.data_dir, "venna.db")
     let opened = try open_store(path)
-    let .Ok(database) = move opened else {
-        std.sys.Stdio.eprintln("venna: cannot open $path")
-        return 1u8
+    let database = match move opened {
+        .Ok(d) => d,
+        .Err(StoreError { detail }) => {
+            std.sys.Stdio.eprintln("venna: cannot open $path: $detail")
+            std.sys.Stdio.eprintln("venna: the data folder must be writable by uid 568 (e.g. chown 568:568 on the host)")
+            return 1u8
+        },
     }
     let secret = try load_open_secret(mut database)
     let .Ok(sec) = move secret else {
