@@ -1,0 +1,74 @@
+/// Install as a phone/desktop web app: manifest, service worker, icons.
+/// These routes are public: browsers fetch the manifest and icons without cookies.
+namespace venna
+
+priv const MANIFEST: str = r##"{
+  "name": "Venna",
+  "short_name": "Venna",
+  "description": "Your feeds, streams and taste, in one place",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#14161b",
+  "theme_color": "#e12321",
+  "icons": [
+    { "src": "/icons/192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/monochrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" }
+  ],
+  "shortcuts": [
+    { "name": "Feeds", "url": "/feeds" },
+    { "name": "Saved", "url": "/?starred=1" }
+  ]
+}"##
+
+/// Network first: online you always see fresh items; offline you get the last copy of each page.
+/// The API, /open and login are never cached, so votes and read state are never stale.
+priv const SERVICE_WORKER: str = r##"
+const CACHE = 'venna-v1';
+self.addEventListener('install', e => { self.skipWaiting(); });
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/open/') || u.pathname === '/login' || u.pathname.startsWith('/streams/')) return;
+  e.respondWith(
+    fetch(e.request).then(r => {
+      if (r.ok && !r.redirected) { const c = r.clone(); caches.open(CACHE).then(cache => cache.put(e.request, c)); }
+      return r;
+    }).catch(() => caches.match(e.request).then(hit => hit || new Response(
+      '<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px system-ui;padding:2em;background:#14161b;color:#e6e8ec"><h2>Offline</h2><p>Venna is not reachable. Pages you opened before are still available.</p></body>',
+      { headers: { 'Content-Type': 'text/html; charset=utf-8' } })))
+  );
+});
+"##
+
+/// `<head>` tags that make the page installable and look native on phones.
+pub const HEAD_APP: str = r##"<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#e12321"><link rel="icon" type="image/png" href="/icons/32.png"><link rel="apple-touch-icon" href="/icons/apple-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Venna">"##
+
+priv fn png(b64: str) -> http.Response {
+    let bytes = (try std.enc.base64_decode_vec(std.bytes.of_str(b64), std.enc.Base64.Standard)).ok() ?? []
+    http.Response.bytes(200, move bytes).with_content_type("image/png").with_header("Cache-Control", "public, max-age=604800")
+}
+
+/// Answer a public web-app route; `file` is the `/icons/{file}` parameter.
+pub fn web_app_file(path: str, file: str) -> http.Response {
+    if path == "/manifest.webmanifest" {
+        return http.Response.text(200, MANIFEST.clone()).with_content_type("application/manifest+json").with_header("Cache-Control", "public, max-age=3600")
+    }
+    if path == "/sw.js" {
+        return http.Response.text(200, SERVICE_WORKER.clone()).with_content_type("text/javascript; charset=utf-8").with_header("Cache-Control", "no-cache")
+    }
+    if file == "192.png" { return png(ICON_192) }
+    if file == "512.png" { return png(ICON_512) }
+    if file == "maskable-512.png" { return png(ICON_MASKABLE_512) }
+    if file == "apple-180.png" { return png(ICON_APPLE_180) }
+    if file == "monochrome-512.png" { return png(ICON_MONOCHROME_512) }
+    if file == "32.png" { return png(ICON_FAVICON_32) }
+    if file == "logo.png" { return png(ICON_LOGO_128) }
+    error(404, "Not Found")
+}

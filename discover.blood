@@ -1,0 +1,343 @@
+/// Finding feeds: from a site URL (its advertised feed links, then common paths), from the
+/// curated list, and OPML import/export.
+namespace venna
+
+@derive(Eq, Show, std.Json)
+pub struct Candidate {
+    pub url: str
+    pub title: str
+    pub kind: str
+    pub items: u64
+}
+
+/// `scheme://host` of an http(s) URL, or "".
+pub fn url_origin(url: str) -> str {
+    let start = if url.starts_with("https://") { 8u64 } else if url.starts_with("http://") { 7u64 } else { return "" }
+    let rest = std.text.from_utf8_lossy(url[start..url.len()])
+    let end = rest.len()
+    for sep in ["/", "?", "#"] {
+        let i = (try rest.find(sep)).ok() ?? end
+        if i < end { end = i }
+    }
+    "${url[0..start]}${rest[0..end]}"
+}
+
+/// `href` resolved against the page it was found on.
+pub fn resolve_url(base: str, href: str) -> str {
+    let h = href.trim()
+    if is_web_url(h) { return h }
+    if h.starts_with("//") { return "${if base.starts_with("http://") { "http:" } else { "https:" }}$h" }
+    let origin = url_origin(base)
+    if origin.is_empty() { return "" }
+    if h.starts_with("/") { return "$origin$h" }
+    // Relative to the page's directory.
+    let path = std.text.from_utf8_lossy(base[origin.len()..base.len()])
+    let q = (try path.find("?")).ok()
+    if q is .Some(at) { path = std.text.from_utf8_lossy(path[0..at]) }
+    let last = 0u64
+    for i in 0..path.len() { if path.byte(i) == '/' { last = i } }
+    "$origin${path[0..last]}/$h"
+}
+
+/// Attribute `name` of one HTML tag's source text (`<link rel=... href=...>`), case-insensitive name.
+pub fn html_attr(tag: str, name: str) -> str {
+    let lower = std.text.ascii_lower_str(tag)
+    let at: u64 = 0
+    loop {
+        let found = (try lower.find_from(name, at)).ok() ?? return ""
+        let before = if found == 0 { ' ' } else { lower.byte(found - 1) }
+        let after = found + name.len()
+        at = after
+        if !(before == ' ' || before == '\t' || before == '\n') { continue }
+        let i = after
+        while i < tag.len() && tag.byte(i) == ' ' { i = i + 1 }
+        if i >= tag.len() || tag.byte(i) != '=' { continue }
+        i = i + 1
+        while i < tag.len() && tag.byte(i) == ' ' { i = i + 1 }
+        if i >= tag.len() { return "" }
+        let q = tag.byte(i)
+        let start = if q == '"' || q == '\'' { i + 1 } else { i }
+        let end = start
+        while end < tag.len() {
+            let b = tag.byte(end)
+            if (q == '"' || q == '\'') && b == q { break }
+            // Unquoted values end at whitespace or `>` (HTML); `/` belongs to them (type=application/rss+xml).
+            if !(q == '"' || q == '\'') && (b == ' ' || b == '\t' || b == '\n' || b == '>') { break }
+            end = end + 1
+        }
+        return xml.decode(std.bytes.of_str(std.text.from_utf8_lossy(tag[start..end])))
+    }
+}
+
+/// Feed links a page advertises with `<link rel="alternate" type="application/rss+xml" ...>`.
+pub fn advertised_feeds(html: str, page_url: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lower = std.text.ascii_lower_str(html)
+    let at: u64 = 0
+    loop {
+        let start = (try lower.find_from("<link", at)).ok() ?? break
+        let end = (try lower.find_from(">", start)).ok() ?? break
+        at = end + 1
+        let tag = std.text.from_utf8_lossy(html[start..end])
+        let rel = std.text.ascii_lower_str(html_attr(tag, "rel"))
+        let typ = std.text.ascii_lower_str(html_attr(tag, "type"))
+        if !rel.contains("alternate") { continue }
+        if !(typ.contains("rss") || typ.contains("atom") || typ.contains("rdf")) { continue }
+        let href = resolve_url(page_url, html_attr(tag, "href"))
+        if !href.is_empty() && !out.contains(href) { out.push(move href) }
+    }
+    out
+}
+
+/// Known sites whose feed URL follows from the page URL.
+pub fn known_feed(url: str) -> str {
+    let c = canonical_link(url)
+    if c.starts_with("reddit.com/r/") || c.starts_with("old.reddit.com/r/") {
+        let parts = c.split("/")
+        if parts.len() >= 3 { return "https://www.reddit.com/r/${parts[2]}/.rss" }
+    }
+    if c.starts_with("github.com/") {
+        let parts = c.split("/")
+        if parts.len() >= 3 && !parts[2].is_empty() { return "https://github.com/${parts[1]}/${parts[2]}/releases.atom" }
+    }
+    ""
+}
+
+priv const COMMON_PATHS: [str; 7] = ["/feed", "/rss", "/feed.xml", "/rss.xml", "/atom.xml", "/index.xml", "/feeds/posts/default"]
+
+/// Fetch and parse `url`: a candidate when it is a feed. `public` restricts it to public addresses.
+pub fn try_feed(url: str, public: bool) -> Option<Candidate> needs { DiscoverNeeds } {
+    let fetched = if public { try fetch_public(url) } else { try fetch_web(url) }
+    let got = fetched.ok() ?? return .None
+    let f = (try parse(got.body)).ok() ?? return .None
+    let kind = match f.kind { .Rss => "RSS 2.0", .Atom => "Atom", .Rdf => "RSS 1.0", .Unknown => "?" }
+    .Some(Candidate { url: url.clone(), title: plain_text(f.title), kind, items: f.items.len() })
+}
+
+/// What discovery may use: the reader's client, plus what a nested public-only client needs.
+pub bundle DiscoverNeeds = { http.Client, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+
+/// Links a page advertises that are tried at most, and the time one discovery may take.
+priv const MAX_ADVERTISED: u64 = 8
+pub const DISCOVER_SECONDS: i64 = 60
+
+/// Feeds for whatever the reader pasted: a feed URL, a site, or a bare domain. Private addresses
+/// are allowed for the address typed and its own origin; links to other origins must be public.
+pub fn discover(input: str) -> Vec<Candidate> needs { DiscoverNeeds } {
+    discover_with(input, false, now_s() + DISCOVER_SECONDS)
+}
+
+/// Discovery for addresses an LLM proposed: public addresses only.
+pub fn discover_public(input: str, deadline: i64) -> Vec<Candidate> needs { DiscoverNeeds } {
+    discover_with(input, true, deadline)
+}
+
+priv fn discover_with(input: str, public_only: bool, deadline: i64) -> Vec<Candidate> needs { DiscoverNeeds } {
+    let url = input.trim()
+    if url.is_empty() { return [] }
+    if !is_url(url) { url = "https://$url" }
+    let origin = url_origin(url)
+    let known = known_feed(url)
+    if !known.is_empty() {
+        if try_feed(known, true) is .Some(c) { return [c] }
+    }
+    let fetched = if public_only { try fetch_public(url) } else { try fetch_web(url) }
+    let out: Vec<Candidate> = []
+    if fetched.ok() is .Some(g) {
+        if (try parse(g.body)).ok() is .Some(f) {
+            let kind = match f.kind { .Rss => "RSS 2.0", .Atom => "Atom", .Rdf => "RSS 1.0", .Unknown => "?" }
+            return [Candidate { url: url.clone(), title: plain_text(f.title), kind, items: f.items.len() }]
+        }
+        // Count attempts, not finds: a page may advertise thousands of dead links.
+        let tried: u64 = 0
+        for href in advertised_feeds(std.text.from_utf8_lossy(g.body), url) {
+            if out.len() >= 5 || tried >= MAX_ADVERTISED || now_s() > deadline { break }
+            tried = tried + 1
+            let public = public_only || url_origin(href) != origin
+            if try_feed(href, public) is .Some(c) { out.push(move c) }
+        }
+    }
+    if out.is_empty() {
+        for p in COMMON_PATHS {
+            if out.len() >= 2 || now_s() > deadline { break }
+            if try_feed("$origin$p", public_only) is .Some(c) { out.push(move c) }
+        }
+    }
+    out
+}
+
+// ---- curated list ----
+
+@derive(Eq, Show, std.Json)
+pub struct CuratedFeed { pub kind: str, pub group: str, pub title: str, pub url: str }
+
+pub fn curated_feeds() -> Vec<CuratedFeed> {
+    let out: Vec<CuratedFeed> = []
+    for line in CURATED_TSV.split("\n") {
+        let f = line.split("\t")
+        if f.len() == 4 { out.push(CuratedFeed { kind: f[0].clone(), group: f[1].clone(), title: f[2].clone(), url: f[3].clone() }) }
+    }
+    out
+}
+
+// ---- OPML ----
+
+/// One subscription from an OPML file: (category path or "", title, feed URL).
+@derive(Eq, Show)
+pub struct OpmlEntry { pub category: str, pub title: str, pub url: str }
+
+/// Subscriptions in an OPML document; nested outlines without a feed URL are categories.
+pub fn parse_opml(doc: [u8]) -> Vec<OpmlEntry> fails { ParseError } {
+    let out: Vec<OpmlEntry> = []
+    let cats: Vec<str> = []
+    let s = xml.Scanner.new()
+    s.push(doc)
+    s.finish()
+    loop {
+        let step = try { s.next()? } catch { e => fail ParseError { detail: "bad OPML at byte ${s.offset()}: ${std.text.show(e)}" } }
+        let .Token { token } = step else { break }
+        let buf = s.buffer()
+        if !token.named(buf, "outline") { continue }
+        if token.kind is .StartTag || token.kind is .EmptyTag {
+            let url = attr_value(token, buf, "xmlUrl")
+            let title = attr_value(token, buf, "title")
+            if title.is_empty() { title = attr_value(token, buf, "text") }
+            if is_web_url(url.trim()) {
+                out.push(OpmlEntry { category: if cats.is_empty() { "" } else { cats[cats.len() - 1].clone() }, title, url: url.trim() })
+                if token.kind is .StartTag { cats.push(if cats.is_empty() { "" } else { cats[cats.len() - 1].clone() }) }
+            } else if token.kind is .StartTag {
+                cats.push(title)
+            }
+        } else if token.kind is .EndTag {
+            let _ = cats.pop() ?? ""
+        }
+    }
+    out
+}
+
+priv fn opml_outline(mut out: std.bytes.Bytes, f: FeedRow) {
+    out.push_str("<outline type=\"rss\" text=\"")
+    xml.escape_attr(mut out, if f.title.is_empty() { f.url } else { plain_text(f.title) })
+    out.push_str("\" title=\"")
+    xml.escape_attr(mut out, plain_text(f.title))
+    out.push_str("\" xmlUrl=\"")
+    xml.escape_attr(mut out, f.url)
+    out.push_str("\" htmlUrl=\"")
+    xml.escape_attr(mut out, f.site)
+    out.push_str("\"/>\n")
+}
+
+/// All subscriptions as OPML 2.0; each stream becomes a category, feeds in no stream are top-level.
+pub fn render_opml(feeds: Vec<FeedRow>, streams: Vec<StreamRow>, now: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\"><head><title>Venna subscriptions</title><dateCreated>${format_rfc822(now)}</dateCreated></head><body>\n")
+    for st in streams {
+        out.push_str("<outline text=\"")
+        xml.escape_attr(mut out, st.name)
+        out.push_str("\">\n")
+        for f in feeds { if st.feed_ids.contains(f.id) { opml_outline(mut out, f) } }
+        out.push_str("</outline>\n")
+    }
+    for f in feeds {
+        let in_stream = false
+        for st in streams { if st.feed_ids.contains(f.id) { in_stream = true } }
+        if !in_stream { opml_outline(mut out, f) }
+    }
+    out.push_str("</body></opml>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ImportResult { pub added: i64, pub existing: i64, pub streams: i64 }
+
+/// Subscribe to everything in an OPML file; categories add feeds to streams of the same name.
+/// New feeds are fetched by the next poll round.
+pub fn import_opml(mut db: bsqlite.Database, doc: [u8], now: i64) -> ImportResult needs { std.sys.Fs } fails { StoreError, ParseError } {
+    let entries = parse_opml(doc)?
+    if entries.is_empty() { fail ParseError { detail: "no feeds found in this file (expected OPML with xmlUrl outlines)" } }
+    // One transaction for the whole file: one commit instead of one or two per feed.
+    txn_begin(mut db)?
+    let r = try import_entries(mut db, entries, now)
+    match move r {
+        .Ok(v) => { txn_commit(mut db)?; v },
+        .Err(e) => { txn_rollback(mut db); fail e },
+    }
+}
+
+priv fn import_entries(mut db: bsqlite.Database, entries: Vec<OpmlEntry>, now: i64) -> ImportResult needs { std.sys.Fs } fails { StoreError } {
+    let known = [f.url.clone() for f in list_feeds(mut db)?]
+    let added: i64 = 0
+    let existing: i64 = 0
+    let by_cat: Map<str, Vec<i64>> = Map.new()
+    for e in entries {
+        if known.contains(e.url) { existing = existing + 1 } else { added = added + 1 }
+        let id = add_feed(mut db, e.url, now)?
+        if !e.title.is_empty() { set_feed_title_if_empty(mut db, id, e.title)? }
+        if !e.category.is_empty() {
+            let ids = by_cat.lookup(e.category) ?? []
+            if !ids.contains(id) { ids.push(id) }
+            by_cat.insert(e.category.clone(), move ids)
+        }
+    }
+    let streams: i64 = 0
+    for cat in by_cat.keys_view() {
+        let slug = slugify(cat)
+        let ids = by_cat.lookup(cat) ?? []
+        let inc = ""
+        let exc = ""
+        if stream_by_slug(mut db, slug)? is .Some(old) {
+            for f in old.feed_ids { if !ids.contains(f) { ids.push(f) } }
+            inc = old.include.clone()
+            exc = old.exclude.clone()
+        }
+        let _ = save_stream_rows(mut db, cat, slug, ids, inc, exc)?
+        streams = streams + 1
+    }
+    ImportResult { added, existing, streams }
+}
+
+// ---- LLM suggestions ----
+
+@derive(std.Json)
+priv struct SuggestedFeed { name: str = "", url: str = "", why: str = "" }
+
+@derive(std.Json)
+priv struct SuggestReply { feeds: Vec<SuggestedFeed> = [] }
+
+@derive(Eq, Show, std.Json)
+pub struct Suggestion { pub name: str, pub why: str, pub feed: Candidate }
+
+/// Ask the LLM for sources matching the taste profile (and an optional wish), then keep only the
+/// ones that really serve a feed: models often invent feed URLs.
+pub fn suggest_feeds(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, wish: str) -> Vec<Suggestion>
+    needs { DiscoverNeeds } fails { StoreError, ScoreError }
+{
+    if !llm_ready(c.chat) { fail ScoreError { detail: "no LLM configured: set LLM_PROVIDER and LLM_MODEL" } }
+    let (profile, feeds) = Shared.with_mutex(db) { mut d => (load_profile(mut d)?.text, list_feeds(mut d)?) }
+    let prompt = "Suggest up to 10 news sites, blogs or journals with RSS or Atom feeds for this reader.\n\n"
+    if !profile.is_empty() { prompt.push("READER PROFILE:\n${profile}\n\n") }
+    if !wish.trim().is_empty() { prompt.push("THE READER ASKS FOR: ${wish.trim()}\n\n") }
+    prompt.push("ALREADY SUBSCRIBED (do not repeat):\n")
+    for f in feeds { prompt.push("- ${if f.title.is_empty() { f.url.clone() } else { plain_text(f.title) }}\n") }
+    prompt.push("\nPrefer reputable, active sources. Give the feed URL if you know it, otherwise the site's homepage. Answer with JSON only: {\"feeds\": [{\"name\": \"...\", \"url\": \"https://...\", \"why\": \"one short sentence\"}]}")
+    let answer = try { llm_ask(c.chat, "You recommend RSS feeds. You answer with JSON only.", prompt)? } catch {
+        LlmError { detail } => fail ScoreError { detail },
+    }
+    let reply = std.json.decode<SuggestReply>(json_object_in(answer)) catch { _ => fail ScoreError { detail: "the model did not answer JSON: ${shorten(answer, 200)}" } }
+    let known = [canonical_link(f.url) for f in feeds]
+    let out: Vec<Suggestion> = []
+    // At most 10 tries and 90 s in all, public addresses only: the model chose these URLs, not the reader.
+    let deadline = now_s() + 90
+    let tried: u64 = 0
+    for s in reply.feeds {
+        if out.len() >= 10 || tried >= 10 || now_s() > deadline { break }
+        if !is_web_url(s.url.trim()) { continue }
+        tried = tried + 1
+        let found = discover_public(s.url, std.num.min(deadline, now_s() + 30))
+        if found.is_empty() { continue }
+        let cand = found[0].clone()
+        if known.contains(canonical_link(cand.url)) { continue }
+        out.push(Suggestion { name: s.name.clone(), why: s.why.clone(), feed: cand })
+    }
+    out
+}

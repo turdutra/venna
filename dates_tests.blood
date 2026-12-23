@@ -1,0 +1,45 @@
+namespace venna
+
+test "rfc 822 dates" {
+    // 2026-12-23 15:24:32 UTC = 1798039472
+    assert parse_feed_date("Wed, 23 Dec 2026 15:24:32 +0000") == .Some(1798039472i64)
+    assert parse_feed_date("Wed, 23 Dec 2026 15:24:32 GMT") == .Some(1798039472i64)
+    assert parse_feed_date("23 Dec 2026 10:24:32 EST") == .Some(1798039472i64)
+    assert parse_feed_date("Wed, 23 Dec 2026 12:24:32 -0300") == .Some(1798039472i64)
+    assert parse_feed_date("Wed, 23 Dec 26 15:24 GMT") == .Some(1798039440i64)
+    assert parse_feed_date("Wed, 23 Dec 2026 15:24:32 -0000") == .Some(1798039472i64)
+}
+
+test "iso dates" {
+    assert parse_feed_date("2026-12-23T15:24:32Z") == .Some(1798039472i64)
+    assert parse_feed_date("2026-12-23T12:24:32-03:00") == .Some(1798039472i64)
+    assert parse_feed_date("2026-12-23T15:24:32.500+00:00") == .Some(1798039472i64)
+    assert parse_feed_date("2026-12-23 15:24:32") == .Some(1798039472i64)
+    assert parse_feed_date("2026-12-23") == .Some(1797984000i64)
+}
+
+test "bad dates" {
+    assert parse_feed_date("") == Option.None
+    assert parse_feed_date("yesterday") == Option.None
+    assert parse_feed_date("Wed, 32 Foo 2026 15:24:32 GMT") == Option.None
+}
+
+test "formatting" {
+    assert format_rfc822(1798039472) == "Wed, 23 Dec 2026 15:24:32 +0000"
+    assert format_iso(1798039472) == "2026-12-23T15:24:32Z"
+}
+
+test "dates that used to crash the server" {
+    // Non-English month names cut a multi-byte character at byte 3.
+    assert parse_feed_date("12 août 2026 10:00:00 +0000") == Option.None
+    assert parse_feed_date("23 дек 2026 10:00:00 +0300") == Option.None
+    assert parse_feed_date("23 paź 2026 10:00:00 +0100") == Option.None
+    // A zone with a multi-byte character, absurd hours, the Windows zero date.
+    assert parse_feed_date("Wed, 23 Dec 2026 15:24:32 +1é2") == .Some(1798039472i64)
+    assert parse_feed_date("Wed, 23 Dec 2026 9223372036854775807:00:00 GMT") == Option.None
+    assert parse_feed_date("Mon, 01 Jan 1601 00:00:00 GMT") == Option.None
+    assert parse_feed_date("1601-01-01T00:00:00Z") == Option.None
+    // Formatting never overflows, whatever an old database holds.
+    assert format_rfc822(-11644473600) == "Thu, 01 Jan 1970 00:00:00 +0000"
+    assert format_iso(9223372036854) == "2262-04-11T23:47:15Z"
+}

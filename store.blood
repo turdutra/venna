@@ -1,0 +1,942 @@
+/// SQLite storage: feeds, their items, and streams (named combinations of feeds).
+/// Times are unix seconds computed by the app: bsqlite's SQL clock is frozen.
+namespace venna
+
+priv const SCHEMA: str = "
+CREATE TABLE IF NOT EXISTS feeds (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    site TEXT NOT NULL DEFAULT '',
+    recipe TEXT NOT NULL DEFAULT '',
+    added INTEGER NOT NULL DEFAULT 0,
+    last_fetch INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    unread INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY,
+    feed_id INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    published INTEGER NOT NULL DEFAULT 0,
+    fetched INTEGER NOT NULL DEFAULT 0,
+    read INTEGER NOT NULL DEFAULT 0,
+    starred INTEGER NOT NULL DEFAULT 0,
+    vote INTEGER NOT NULL DEFAULT 0,
+    score INTEGER NOT NULL DEFAULT -1,
+    opened INTEGER NOT NULL DEFAULT 0,
+    score_profile INTEGER NOT NULL DEFAULT 0,
+    score_model TEXT NOT NULL DEFAULT '',
+    canon TEXT NOT NULL DEFAULT '',
+    tkey TEXT NOT NULL DEFAULT '',
+    dup_of INTEGER NOT NULL DEFAULT 0,
+    image TEXT NOT NULL DEFAULT '',
+    comments TEXT NOT NULL DEFAULT '',
+    UNIQUE (feed_id, key)
+);
+CREATE INDEX IF NOT EXISTS items_by_date ON items (published);
+CREATE INDEX IF NOT EXISTS items_feed_read ON items (feed_id, read, published);
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS streams (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    include TEXT NOT NULL DEFAULT '',
+    exclude TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS stream_feeds (
+    stream_id INTEGER NOT NULL,
+    feed_id INTEGER NOT NULL,
+    PRIMARY KEY (stream_id, feed_id)
+);
+"
+
+/// Keep feeds.unread equal to the feed's unread item count, so counts never scan items.
+priv const TRIGGERS: str = "
+CREATE TRIGGER IF NOT EXISTS items_unread_ins AFTER INSERT ON items WHEN new.read = 0 BEGIN
+    UPDATE feeds SET unread = unread + 1 WHERE id = new.feed_id;
+END;
+CREATE TRIGGER IF NOT EXISTS items_unread_del AFTER DELETE ON items WHEN old.read = 0 BEGIN
+    UPDATE feeds SET unread = unread - 1 WHERE id = old.feed_id;
+END;
+CREATE TRIGGER IF NOT EXISTS items_unread_upd AFTER UPDATE OF read ON items WHEN old.read != new.read BEGIN
+    UPDATE feeds SET unread = unread + (CASE WHEN new.read = 0 THEN 1 ELSE -1 END) WHERE id = new.feed_id;
+END;
+"
+
+/// Indexes on columns added by migrations, so they are created after the columns exist.
+priv const LATE_INDEXES: str = "
+CREATE INDEX IF NOT EXISTS items_canon ON items (canon);
+CREATE INDEX IF NOT EXISTS items_tkey ON items (tkey);
+CREATE INDEX IF NOT EXISTS items_dup ON items (dup_of);
+CREATE INDEX IF NOT EXISTS items_starred ON items (starred, published);
+CREATE INDEX IF NOT EXISTS items_vote ON items (vote, published);
+"
+
+priv const MIGRATIONS: [str; 15] = [
+    "ALTER TABLE items ADD COLUMN vote INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN score INTEGER NOT NULL DEFAULT -1",
+    "ALTER TABLE items ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN score_profile INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN score_model TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feeds ADD COLUMN unread INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN canon TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE items ADD COLUMN tkey TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE items ADD COLUMN dup_of INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN image TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE items ADD COLUMN comments TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feeds ADD COLUMN etag TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feeds ADD COLUMN last_modified TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feeds ADD COLUMN last_ok INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE feeds ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0",
+]
+
+@derive(Eq, Show)
+pub struct StoreError { pub detail: str }
+
+@derive(Eq, Show, std.Json)
+pub struct FeedRow {
+    pub id: i64
+    pub url: str
+    pub title: str
+    pub site: str
+    pub recipe: str
+    pub last_fetch: i64
+    pub last_error: str
+    pub unread: i64
+    /// The server asked us to wait (Retry-After) until this time; 0 when not.
+    pub retry_at: i64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ItemRow {
+    pub id: i64
+    pub feed_id: i64
+    pub feed_title: str
+    pub title: str
+    pub link: str
+    pub summary: str
+    pub published: i64
+    pub read: bool
+    pub starred: bool
+    /// Your thumbs: 1 up, -1 down, 0 none.
+    pub vote: i64
+    /// Predicted appeal 0..100, or -1 when not scored yet.
+    pub score: i64
+    /// Copies of one article in several feeds share a group (the first copy's id).
+    pub group: i64 = 0
+    pub image: str = ""
+    pub comments: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StreamRow {
+    pub id: i64
+    pub slug: str
+    pub name: str
+    pub include: str
+    pub exclude: str
+    pub feed_ids: Vec<i64>
+}
+
+/// Which items to list. `stream`/`feed` of 0 mean "any".
+@derive(Eq, Show)
+pub struct ItemQuery {
+    pub stream: i64 = 0
+    pub feed: i64 = 0
+    pub unread_only: bool = false
+    pub starred_only: bool = false
+    /// Only items with this vote (1 or -1); 0 means any.
+    pub vote: i64 = 0
+    /// Only items scored at least this much; -1 means any.
+    pub min_score: i64 = -1
+    pub search: str = ""
+    pub limit: u64 = 50
+    pub offset: u64 = 0
+    /// The current time. When set, the newest items are looked up in a growing date window
+    /// (bsqlite scans an index range for `published >= ?`, but scans the whole table for a bare
+    /// ORDER BY ... LIMIT). 0 searches everything at once.
+    pub now: i64 = 0
+}
+
+// ---- value helpers ----
+
+priv fn text(s: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(s)) }
+
+priv fn int(n: i64) -> bsqlite.OwnedVal { .Int(n) }
+
+priv fn cell_str(rs: bsqlite.RowSet, row: u64, col: u64) -> str {
+    if rs.cell(row, col) is .Some(v) {
+        match v {
+            .Text(b) | .Blob(b) => std.text.from_utf8_lossy(b),
+            .Int(n) => "$n",
+            .Real(_) | .Null => "",
+        }
+    } else { "" }
+}
+
+priv fn cell_int(rs: bsqlite.RowSet, row: u64, col: u64) -> i64 {
+    if rs.cell(row, col) is .Some(v) {
+        if v is .Int(n) { return n }
+    }
+    0
+}
+
+priv fn db_fail(what: str, e: bsqlite.Error) -> StoreError {
+    StoreError { detail: "$what: ${std.text.show(e)}" }
+}
+
+priv fn run(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    db.exec_params(sql, params.view_of()) catch { e => fail db_fail(sql, e) }
+}
+
+priv fn select(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>) -> bsqlite.RowSet needs { std.sys.Fs } fails { StoreError } {
+    db.query_params(sql, params.view_of()) catch { e => fail db_fail(sql, e) }
+}
+
+// ---- transactions ----
+
+pub fn txn_begin(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
+}
+
+pub fn txn_commit(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let _ = db.exec("COMMIT") catch { e => fail db_fail("commit", e) }
+}
+
+pub fn txn_rollback(mut db: bsqlite.Database) needs { std.sys.Fs } {
+    let _ = try db.exec("ROLLBACK")
+}
+
+// ---- setup ----
+
+/// Open (creating if needed) the database at `path` and bring its schema up to date.
+pub fn open_store(path: str) -> bsqlite.Database needs { std.sys.Fs, std.sys.Random } fails { StoreError } {
+    // A random hash key: feed-chosen keys cannot be crafted to collide in bsqlite's hash tables.
+    let seed = (try std.sys.Random.bytes(16)).ok() ?? fail StoreError { detail: "no random source" }
+    let k: [u8; 16] = [0u8; 16]
+    for i in 0..16 { k[i] = seed[i] }
+    let db = bsqlite.Database.open_rw_with_key(path, std.crypto.SipKey.from_bytes(k)) catch { e => fail db_fail("open $path", e) }
+    errdefer bsqlite.Database.close(move db)
+    let _ = db.exec("PRAGMA journal_mode=WAL") catch { e => fail db_fail("wal", e) }
+    let _ = db.exec(SCHEMA) catch { e => fail db_fail("schema", e) }
+    // Columns added after the first release; fails harmlessly when already there.
+    for m in MIGRATIONS { let _ = try db.exec(m) }
+    let _ = db.exec(LATE_INDEXES) catch { e => fail db_fail("indexes", e) }
+    let _ = db.exec(TRIGGERS) catch { e => fail db_fail("triggers", e) }
+    // Recount once at startup: heals counts after a crash or a database edited by other tools.
+    // One grouped scan; a correlated subquery per feed would scan the table once per feed.
+    recount_unread(mut db)?
+    // Dates before 1970 came from feeds before dates were checked; give them a safe value once.
+    let _ = run(mut db, "UPDATE items SET published = 0 WHERE published < 0", [])?
+    db
+}
+
+priv fn recount_unread(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT feed_id, count(*) FROM items WHERE read = 0 GROUP BY feed_id", [])?
+    // One transaction: one durable commit instead of one per feed.
+    let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
+    let done = try {
+        let _ = run(mut db, "UPDATE feeds SET unread = 0", [])?
+        for r in 0..rs.len() {
+            let _ = run(mut db, "UPDATE feeds SET unread = ? WHERE id = ?", [int(cell_int(rs, r, 1)), int(cell_int(rs, r, 0))])?
+        }
+    }
+    if done is .Err(e) {
+        let _ = try db.exec("ROLLBACK")
+        fail e
+    }
+    let _ = db.exec("COMMIT") catch { e => fail db_fail("commit", e) }
+}
+
+// ---- feeds ----
+
+/// Subscribe to `url`; returns the feed id (the existing one when already subscribed).
+pub fn add_feed(mut db: bsqlite.Database, url: str, now: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "INSERT OR IGNORE INTO feeds (url, added) VALUES (?, ?)", [text(url), int(now)])?
+    let rs = select(mut db, "SELECT id FROM feeds WHERE url = ?", [text(url)])?
+    cell_int(rs, 0, 0)
+}
+
+/// Give a feed a name before its first fetch (e.g. from OPML); a fetched title wins later.
+pub fn set_feed_title_if_empty(mut db: bsqlite.Database, id: i64, title: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE feeds SET title = ? WHERE id = ? AND title = ''", [text(title), int(id)])?
+}
+
+/// Unsubscribe: the feed, its items and its stream memberships go together.
+pub fn remove_feed(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { StoreError } {
+    txn_begin(mut db)?
+    let r = try remove_feed_rows(mut db, id)
+    if r is .Err(e) { txn_rollback(mut db); fail e }
+    txn_commit(mut db)?
+}
+
+priv fn remove_feed_rows(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "DELETE FROM items WHERE feed_id = ?", [int(id)])?
+    let _ = run(mut db, "DELETE FROM stream_feeds WHERE feed_id = ?", [int(id)])?
+    let _ = run(mut db, "DELETE FROM feeds WHERE id = ?", [int(id)])?
+}
+
+pub fn set_recipe(mut db: bsqlite.Database, id: i64, recipe: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE feeds SET recipe = ? WHERE id = ?", [text(recipe), int(id)])?
+}
+
+pub fn list_feeds(mut db: bsqlite.Database) -> Vec<FeedRow> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT f.id, f.url, f.title, f.site, f.recipe, f.last_fetch, f.last_error, f.unread, f.retry_at
+        FROM feeds f ORDER BY lower(CASE WHEN f.title = '' THEN f.url ELSE f.title END)", [])?
+    [FeedRow {
+        id: cell_int(rs, r, 0), url: cell_str(rs, r, 1), title: cell_str(rs, r, 2), site: cell_str(rs, r, 3),
+        recipe: cell_str(rs, r, 4), last_fetch: cell_int(rs, r, 5), last_error: cell_str(rs, r, 6),
+        unread: cell_int(rs, r, 7), retry_at: cell_int(rs, r, 8),
+    } for r in 0..rs.len()]
+}
+
+pub fn get_feed(mut db: bsqlite.Database, id: i64) -> Option<FeedRow> needs { std.sys.Fs } fails { StoreError } {
+    for f in move list_feeds(mut db)? {
+        if f.id == id { return .Some(f) }
+    }
+    .None
+}
+
+/// Record the outcome of one poll: the feed's title and site link on success, the error otherwise.
+pub fn record_fetch(mut db: bsqlite.Database, id: i64, title_in: str, site_in: str, error: str, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    let title = shorten(title_in, MAX_FEED_TITLE_BYTES)
+    let site = safe_url(site_in)
+    if error.is_empty() {
+        let _ = run(mut db, "UPDATE feeds SET title = CASE WHEN ? = '' THEN title ELSE ? END, site = ?, last_fetch = ?, last_error = '' WHERE id = ?",
+            [text(title), text(title), text(site), int(now), int(id)])?
+    } else {
+        let _ = run(mut db, "UPDATE feeds SET last_fetch = ?, last_error = ? WHERE id = ?", [int(now), text(error), int(id)])?
+    }
+}
+
+/// The server asked us to wait: skip this feed in scheduled polls until `until`.
+pub fn set_retry_at(mut db: bsqlite.Database, id: i64, until: i64) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE feeds SET retry_at = ? WHERE id = ?", [int(until), int(id)])?
+}
+
+/// The validators of the feed's last successful download.
+pub fn feed_validators(mut db: bsqlite.Database, id: i64) -> Validators needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT etag, last_modified FROM feeds WHERE id = ?", [int(id)])?
+    Validators { etag: cell_str(rs, 0, 0), last_modified: cell_str(rs, 0, 1) }
+}
+
+/// A successful download: remember its validators.
+pub fn record_validators(mut db: bsqlite.Database, id: i64, etag: str, last_modified: str, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE feeds SET etag = ?, last_modified = ?, last_ok = ? WHERE id = ?", [text(etag), text(last_modified), int(now), int(id)])?
+}
+
+/// The feed answered 304. Its items are still listed, so they must not age into pruning: refresh
+/// `fetched` (twice a day is enough, pruning allows two days) on the items seen at the last download.
+pub fn record_not_modified(mut db: bsqlite.Database, id: i64, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT last_ok FROM feeds WHERE id = ?", [int(id)])?
+    let last_ok = cell_int(rs, 0, 0)
+    let seen = select(mut db, "SELECT id FROM items WHERE feed_id = ? AND fetched >= ? AND fetched < ?", [int(id), int(last_ok - 43_200), int(now - 43_200)])?
+    txn_begin(mut db)?
+    let r = try {
+        for i in 0..seen.len() { let _ = run(mut db, "UPDATE items SET fetched = ? WHERE id = ?", [int(now), int(cell_int(seen, i, 0))])? }
+        let _ = run(mut db, "UPDATE feeds SET last_fetch = ?, last_error = '', last_ok = ? WHERE id = ?", [int(now), int(now), int(id)])?
+    }
+    if r is .Err(e) { txn_rollback(mut db); fail e }
+    txn_commit(mut db)?
+}
+
+// ---- items ----
+
+/// The identity of an item within its feed: guid, else link, else title.
+pub fn item_key(it: Item) -> str {
+    let k = if !it.guid.is_empty() { it.guid.clone() } else if !it.link.is_empty() { it.link.clone() } else { it.title.clone() }
+    // Huge ids would only bloat the unique index; a hash identifies them just as well.
+    if k.len() > MAX_KEY_BYTES { "h:${std.hash.xxh64(std.bytes.of_str(k), 0)}:${k.len()}" } else { k }
+}
+
+/// Limits on what one feed document can store (a feed is untrusted input).
+pub const MAX_ITEMS_PER_DOC: u64 = 500
+pub const MAX_KEY_BYTES: u64 = 512
+pub const MAX_TITLE_BYTES: u64 = 500
+pub const MAX_URL_BYTES: u64 = 2048
+pub const MAX_FEED_TITLE_BYTES: u64 = 200
+
+/// A web link short enough to keep, or "" (also drops javascript:, intent: and other schemes).
+pub fn safe_url(u: str) -> str {
+    let t = u.trim()
+    if is_web_url(t) && t.len() <= MAX_URL_BYTES && !t.contains("\n") && !t.contains("\r") { t } else { "" }
+}
+
+/// Store new items of a feed; returns how many were new. Known items are left alone (keeps read state).
+/// An existing copy of this article in another feed: (its group id, its read flag), or (0, 0).
+/// Same canonical link, or the same title published within two days.
+priv fn find_copy(mut db: bsqlite.Database, feed_id: i64, canon: str, tkey: str, published: i64) -> (i64, i64) needs { std.sys.Fs } fails { StoreError } {
+    let rs = if !canon.is_empty() {
+        select(mut db, "SELECT id, dup_of, read FROM items WHERE canon = ? AND feed_id != ? LIMIT 1", [text(canon), int(feed_id)])?
+    } else { select(mut db, "SELECT id FROM items WHERE 0 = 1", [])? }
+    if rs.len() == 0 && !tkey.is_empty() {
+        rs = select(mut db, "SELECT id, dup_of, read FROM items WHERE tkey = ? AND feed_id != ? AND published >= ? AND published <= ? LIMIT 1",
+            [text(tkey), int(feed_id), int(published - 2 * 86400), int(published + 2 * 86400)])?
+    }
+    if rs.len() == 0 { return (0, 0) }
+    let root = if cell_int(rs, 0, 1) != 0 { cell_int(rs, 0, 1) } else { cell_int(rs, 0, 0) }
+    (root, cell_int(rs, 0, 2))
+}
+
+/// Summaries longer than this are stored as a plain-text excerpt.
+pub const MAX_SUMMARY_BYTES: u64 = 8000
+
+pub fn store_items(mut db: bsqlite.Database, feed_id: i64, items: Vec<Item>, now: i64) -> u64 needs { std.sys.Fs } fails { StoreError } {
+    let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
+    let added: u64 = 0
+    let ok = try {
+        // What this feed already has: one index range instead of four statements per known item.
+        let have = select(mut db, "SELECT key, id, fetched FROM items WHERE feed_id = ?", [int(feed_id)])?
+        let known: Map<str, (i64, i64)> = Map.new()
+        for r in 0..have.len() { known.insert(cell_str(have, r, 0), (cell_int(have, r, 1), cell_int(have, r, 2))) }
+        let taken: u64 = 0
+        for it in items {
+            // Feeds list newest first; a document with thousands of items is not a feed we keep whole.
+            if taken >= MAX_ITEMS_PER_DOC { break }
+            taken = taken + 1
+            let key = item_key(it)
+            if key.is_empty() { continue }
+            if known.get_view(key) is .Some(k) {
+                // Still listed: remember that twice a day, so pruning (2 days of grace) never deletes it.
+                if now - k.1 >= 43_200 { let _ = run(mut db, "UPDATE items SET fetched = ? WHERE id = ?", [int(now), int(k.0)])? }
+                continue
+            }
+            let published = parse_feed_date(it.date) ?? now
+            // Never date an item in the future: some feeds do, and it would pin it to the top.
+            if published > now { published = now }
+            // Full-article feeds put whole posts in the summary; keep a readable excerpt instead.
+            let summary = if it.summary.len() > MAX_SUMMARY_BYTES { shorten(plain_text(it.summary), 2000) } else { it.summary.clone() }
+            let canon = canonical_link(it.link)
+            let tkey = title_key(it.title)
+            let (group, read) = find_copy(mut db, feed_id, canon, tkey, published)?
+            let n = run(mut db, "INSERT OR IGNORE INTO items (feed_id, key, title, link, summary, published, fetched, canon, tkey, dup_of, read, image, comments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [int(feed_id), text(key), text(shorten(it.title, MAX_TITLE_BYTES)), text(safe_url(it.link)), text(summary), int(published), int(now), text(canon), text(tkey), int(group), int(read), text(safe_url(it.image)), text(safe_url(it.comments))])?
+            if n > 0 { added = added + 1 }
+        }
+        true
+    } catch { StoreError { detail } => { let _ = try db.exec("ROLLBACK"); fail StoreError { detail } } }
+    let _ = ok
+    let _ = db.exec("COMMIT") catch { e => fail db_fail("commit", e) }
+    added
+}
+
+/// Date windows tried in turn when `q.now` is set: 2, 8, 32 and 128 days, then everything.
+priv const WINDOWS: [i64; 4] = [172_800, 691_200, 2_764_800, 11_059_200]
+
+pub fn list_items(mut db: bsqlite.Database, q: ItemQuery) -> Vec<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    // Per-feed queries use the (feed_id, key) index and need no window.
+    if q.unread_only && q.stream == 0 && q.feed == 0 {
+        // Few unread items: read exactly those, through (feed_id, read, published).
+        let rs = select(mut db, "SELECT id, unread FROM feeds WHERE unread > 0", [])?
+        let n: i64 = 0
+        for r in 0..rs.len() { n = n + cell_int(rs, r, 1) }
+        if n == 0 { return [] }
+        if n <= 2000 { return list_in_feeds(mut db, q, 0, [cell_int(rs, r, 0) for r in 0..rs.len()])? }
+    }
+    if q.now > 0 && q.stream == 0 && q.feed == 0 && !q.starred_only && q.vote == 0 {
+        for w in WINDOWS {
+            let rows = list_since(mut db, q, q.now - w)?
+            if rows.len() >= q.limit { return rows }
+        }
+    }
+    list_since(mut db, q, 0)?
+}
+
+/// `%word%` for LIKE, with `\\`, `%` and `_` escaped (used with ESCAPE '\\').
+priv fn like_pattern(word: str) -> str {
+    "%${word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")}%"
+}
+
+priv const ITEM_COLUMNS: str = "SELECT i.id, i.feed_id, i.title, i.link, i.summary, i.published, i.read, i.starred, i.vote, i.score, i.dup_of, i.image, i.comments FROM items i WHERE "
+
+/// Items matching `q` published at or after `since` (0 = no bound).
+/// A stream or feed query is a UNION ALL of one `feed_id = ?` query per feed: bsqlite answers
+/// those from the index, but scans the whole table for `feed_id IN (...)`.
+priv fn list_since(mut db: bsqlite.Database, q: ItemQuery, since: i64) -> Vec<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    list_in_feeds(mut db, q, since, [])?
+}
+
+priv fn list_in_feeds(mut db: bsqlite.Database, q: ItemQuery, since: i64, only: Vec<i64>) -> Vec<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    // Conditions shared by every branch, with their parameters.
+    let cond = "1 = 1"
+    let cond_params: Vec<bsqlite.OwnedVal> = []
+    let feeds: Vec<i64> = only.clone()
+    if q.stream != 0 {
+        let st = get_stream(mut db, q.stream)?
+        let .Some(s) = st else { return [] }
+        if s.feed_ids.is_empty() { return [] }
+        feeds = s.feed_ids.clone()
+        let inc = [w.trim() for w in s.include.split(",") if !w.trim().is_empty()]
+        if !inc.is_empty() {
+            cond.push(" AND (${std.text.join(["i.title LIKE ? ESCAPE '\\'" for _ in inc], " OR ")})")
+            for w in inc { cond_params.push(text(like_pattern(w))) }
+        }
+        for w in s.exclude.split(",") {
+            if w.trim().is_empty() { continue }
+            cond.push(" AND i.title NOT LIKE ? ESCAPE '\\'")
+            cond_params.push(text(like_pattern(w.trim())))
+        }
+    }
+    if q.feed != 0 {
+        if q.stream != 0 && !feeds.contains(q.feed) { return [] }
+        feeds = [q.feed]
+    }
+    if since > 0 {
+        cond.push(" AND i.published >= ?")
+        cond_params.push(int(since))
+    }
+    if q.unread_only { cond.push(" AND i.read = 0") }
+    if q.starred_only { cond.push(" AND i.starred = 1") }
+    if q.min_score >= 0 {
+        cond.push(" AND i.score >= ?")
+        cond_params.push(int(q.min_score))
+    }
+    if q.vote != 0 {
+        cond.push(" AND i.vote = ?")
+        cond_params.push(int(q.vote))
+    }
+    if !q.search.is_empty() {
+        cond.push(" AND (i.title LIKE ? ESCAPE '\\' OR i.summary LIKE ? ESCAPE '\\')")
+        cond_params.push(text(like_pattern(q.search)))
+        cond_params.push(text(like_pattern(q.search)))
+    }
+    // Combined views show one copy per article: fetch extra rows, collapse groups here
+    // (a stream may hold a copy whose first copy lives in a feed outside it), then page.
+    let collapse = q.feed == 0
+    let want = q.offset + q.limit
+    let fetch_n = if collapse { want * 2 + 10 } else { want }
+    let names = feed_names(mut db)?
+    let rows: Vec<ItemRow> = []
+    if feeds.is_empty() {
+        let params: Vec<bsqlite.OwnedVal> = []
+        for p in cond_params { params.push(p.clone()) }
+        params.push(int(fetch_n.to_i64()))
+        let rs = select(mut db, "${ITEM_COLUMNS}${cond} ORDER BY i.published DESC, i.id DESC LIMIT ?", params)?
+        for r in 0..rs.len() { rows.push(item_row(rs, r, names)) }
+    } else {
+        // One UNION ALL of per-feed branches, each using the (feed_id, read, published) index and
+        // keeping its own newest rows. Measured 2026-12-23 on 50k items: separate queries per feed,
+        // merged in Blood, were 10-15% slower (bsqlite's per-statement cost outweighs the smaller sort).
+        let sql = ""
+        let params: Vec<bsqlite.OwnedVal> = []
+        let first = true
+        for f in feeds {
+            if !first { sql.push(" UNION ALL ") }
+            first = false
+            sql.push("SELECT * FROM (${ITEM_COLUMNS}i.feed_id = ? AND ${cond} ORDER BY i.published DESC, i.id DESC LIMIT ?)")
+            params.push(int(f))
+            for p in cond_params { params.push(p.clone()) }
+            params.push(int(want.to_i64()))
+        }
+        sql.push(" ORDER BY 6 DESC, 1 DESC LIMIT ?")
+        params.push(int(fetch_n.to_i64()))
+        let rs = select(mut db, sql, params)?
+        for r in 0..rs.len() { rows.push(item_row(rs, r, names)) }
+    }
+    let out: Vec<ItemRow> = []
+    let seen: Set<i64> = Set.new()
+    let skipped: u64 = 0
+    for row in move rows {
+        if collapse && !seen.insert(row.group) { continue }
+        if skipped < q.offset { skipped = skipped + 1; continue }
+        if out.len() >= q.limit { break }
+        out.push(row)
+    }
+    out
+}
+
+/// One result row of ITEM_COLUMNS as an ItemRow.
+priv fn item_row(rs: bsqlite.RowSet, r: u64, names: Map<i64, str>) -> ItemRow {
+    let id = cell_int(rs, r, 0)
+    ItemRow {
+        id, feed_id: cell_int(rs, r, 1), feed_title: names.get(cell_int(rs, r, 1)) ?? "",
+        title: cell_str(rs, r, 2), link: cell_str(rs, r, 3), summary: cell_str(rs, r, 4),
+        published: cell_int(rs, r, 5), read: cell_int(rs, r, 6) != 0, starred: cell_int(rs, r, 7) != 0,
+        vote: cell_int(rs, r, 8), score: cell_int(rs, r, 9),
+        group: if cell_int(rs, r, 10) != 0 { cell_int(rs, r, 10) } else { id },
+        image: cell_str(rs, r, 11), comments: cell_str(rs, r, 12),
+    }
+}
+
+/// `host` of a feed URL, for feeds without a title.
+pub fn feed_host(url: str) -> str {
+    let o = url_origin(url)
+    if o.starts_with("https://") { std.text.from_utf8_lossy(o[8..o.len()]) } else if o.starts_with("http://") { std.text.from_utf8_lossy(o[7..o.len()]) } else { "untitled feed" }
+}
+
+/// Feed id -> display name (title, or the host when the feed has none yet).
+priv fn feed_names(mut db: bsqlite.Database) -> Map<i64, str> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT id, title, url FROM feeds", [])?
+    let m: Map<i64, str> = Map.new()
+    // Untitled feeds show only their host: the full URL may carry a private key, and served streams are public.
+    for r in 0..rs.len() {
+        let t = cell_str(rs, r, 1)
+        m.insert(cell_int(rs, r, 0), if t.is_empty() { feed_host(cell_str(rs, r, 2)) } else { t })
+    }
+    m
+}
+
+/// (comments link, article link) of an item; both "" for an unknown id.
+pub fn item_links(mut db: bsqlite.Database, id: i64) -> (str, str) needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT comments, link FROM items WHERE id = ?", [int(id)])?
+    (cell_str(rs, 0, 0), cell_str(rs, 0, 1))
+}
+
+/// The group an item belongs to (its own id when it has no copies), or 0 for an unknown id.
+priv fn group_of(mut db: bsqlite.Database, id: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT dup_of FROM items WHERE id = ?", [int(id)])?
+    if rs.len() == 0 { return 0 }
+    if cell_int(rs, 0, 0) != 0 { cell_int(rs, 0, 0) } else { id }
+}
+
+/// Read or unread for every copy of the item's article. Returns whether the item exists.
+pub fn set_read(mut db: bsqlite.Database, id: i64, read: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+    txn_begin(mut db)?
+    let r = try set_read_rows(mut db, id, read)
+    match move r {
+        .Ok(found) => { txn_commit(mut db)?; found },
+        .Err(e) => { txn_rollback(mut db); fail e },
+    }
+}
+
+priv fn set_read_rows(mut db: bsqlite.Database, id: i64, read: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let g = group_of(mut db, id)?
+    if g == 0 { return false }
+    let v = if read { 1i64 } else { 0i64 }
+    // bsqlite finds copies through the index only in a SELECT; the same WHERE in an UPDATE scans the table.
+    let copies = select(mut db, "SELECT id FROM items WHERE dup_of = ? AND read != ?", [int(g), int(v)])?
+    let _ = run(mut db, "UPDATE items SET read = ? WHERE id = ? AND read != ?", [int(v), int(g), int(v)])?
+    for r in 0..copies.len() { let _ = run(mut db, "UPDATE items SET read = ? WHERE id = ?", [int(v), int(cell_int(copies, r, 0))])? }
+    true
+}
+
+pub fn set_starred(mut db: bsqlite.Database, id: i64, starred: bool) -> bool needs { std.sys.Fs } fails { StoreError } {
+    run(mut db, "UPDATE items SET starred = ? WHERE id = ?", [int(if starred { 1 } else { 0 }), int(id)])? > 0
+}
+
+/// Mark exactly these items (and their copies in other feeds) read, in one transaction.
+pub fn mark_ids_read(mut db: bsqlite.Database, ids: Vec<i64>) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    txn_begin(mut db)?
+    let n: i64 = 0
+    let r = try {
+        for id in ids { if set_read_rows(mut db, id, true)? { n = n + 1 } }
+    }
+    if r is .Err(e) { txn_rollback(mut db); fail e }
+    txn_commit(mut db)?
+    n
+}
+
+/// Mark every item of a stream (or feed, or everything when both are 0) published up to `before` as read.
+pub fn mark_all_read(mut db: bsqlite.Database, stream: i64, feed: i64, before: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let feeds: Vec<i64> = if stream != 0 {
+        if get_stream(mut db, stream)? is .Some(s) { s.feed_ids.clone() } else { [] }
+    } else if feed != 0 { [feed] } else { [f.id for f in list_feeds(mut db)? if f.unread > 0] }
+    let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
+    let n: i64 = 0
+    let done = try {
+        for f in feeds { n = n + run(mut db, "UPDATE items SET read = 1 WHERE feed_id = ? AND read = 0 AND published <= ?", [int(f), int(before)])? }
+        // Copies of read articles in other feeds are read too.
+        let rs = select(mut db, "SELECT id, dup_of, read FROM items WHERE dup_of > 0", [])?
+        let read_groups: Set<i64> = Set.new()
+        for r in 0..rs.len() { if cell_int(rs, r, 2) != 0 { let _ = read_groups.insert(cell_int(rs, r, 1)) } }
+        for r in 0..rs.len() {
+            if cell_int(rs, r, 2) != 0 { continue }
+            let g = cell_int(rs, r, 1)
+            let on = read_groups.contains(g)
+            if !on {
+                let root = select(mut db, "SELECT read FROM items WHERE id = ?", [int(g)])?
+                on = root.len() > 0 && cell_int(root, 0, 0) != 0
+            }
+            if on { let _ = run(mut db, "UPDATE items SET read = 1 WHERE id = ?", [int(cell_int(rs, r, 0))])? }
+        }
+        for g in read_groups.items_view() { let _ = run(mut db, "UPDATE items SET read = 1 WHERE id = ? AND read = 0", [int(g)])? }
+    }
+    if done is .Err(e) { let _ = try db.exec("ROLLBACK"); fail e }
+    let _ = db.exec("COMMIT") catch { e => fail db_fail("commit", e) }
+    n
+}
+
+/// The item was opened through `/open/<id>`: read, and a weak "interested" signal for the model.
+/// Returns the article link, or "" for an unknown id.
+/// Where `/open/<id>` sends the browser: the article, else the discussion, else "" (stay in Venna).
+/// `.None` for an unknown id. Only web links are followed, also for rows stored before links were checked.
+pub fn open_item_link(mut db: bsqlite.Database, id: i64) -> Option<str> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT link, comments FROM items WHERE id = ?", [int(id)])?
+    if rs.len() == 0 { return .None }
+    let link = safe_url(cell_str(rs, 0, 0))
+    if link.is_empty() { link = safe_url(cell_str(rs, 0, 1)) }
+    txn_begin(mut db)?
+    let r = try {
+        let _ = set_read_rows(mut db, id, true)?
+        let _ = run(mut db, "UPDATE items SET opened = 1 WHERE id = ?", [int(id)])?
+    }
+    if r is .Err(e) { txn_rollback(mut db); fail e }
+    txn_commit(mut db)?
+    .Some(link)
+}
+
+/// Thumbs up (1), down (-1) or clear (0). Returns whether the item exists.
+pub fn set_vote(mut db: bsqlite.Database, id: i64, vote: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let v = if vote > 0 { 1i64 } else if vote < 0 { -1i64 } else { 0i64 }
+    run(mut db, "UPDATE items SET vote = ? WHERE id = ?", [int(v), int(id)])? > 0
+}
+
+/// How long items are kept.
+pub struct Retention {
+    /// Read items published before this are deleted.
+    pub read_before: i64
+    /// Unread items published before this are deleted.
+    pub unread_before: i64
+    /// Each feed keeps at most this many items (0 = no cap).
+    pub max_per_feed: i64
+    /// Items the feed listed at or after this time are still in the feed: never deleted, or the
+    /// next poll would add them again as new.
+    pub seen_since: i64
+}
+
+/// Delete old items. Starred and voted items are always kept (they are the taste data), and so
+/// is anything the feed still lists. Returns how many were deleted.
+pub fn prune(mut db: bsqlite.Database, r: Retention) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let n: i64 = 0
+    let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
+    let done = try {
+        for (read, limit) in [(1i64, r.read_before), (0i64, r.unread_before)] {
+            let old = select(mut db, "SELECT id FROM items WHERE published < ? AND read = ? AND starred = 0 AND vote = 0 AND fetched < ?", [int(limit), int(read), int(r.seen_since)])?
+            for i in 0..old.len() { n = n + run(mut db, "DELETE FROM items WHERE id = ?", [int(cell_int(old, i, 0))])? }
+        }
+    }
+    if done is .Err(e) { let _ = try db.exec("ROLLBACK"); fail e }
+    let _ = db.exec("COMMIT") catch { e => fail db_fail("commit", e) }
+    if r.max_per_feed > 0 {
+        let feeds = select(mut db, "SELECT id FROM feeds", [])?
+        for i in 0..feeds.len() {
+            let fid = cell_int(feeds, i, 0)
+            // The date of the item just past the cap; everything older (and prunable) goes.
+            let at = select(mut db, "SELECT published FROM items WHERE feed_id = ? ORDER BY published DESC LIMIT 1 OFFSET ?", [int(fid), int(r.max_per_feed)])?
+            if at.len() == 0 { continue }
+            n = n + run(mut db, "DELETE FROM items WHERE feed_id = ? AND published <= ? AND starred = 0 AND vote = 0 AND fetched < ?",
+                [int(fid), int(cell_int(at, 0, 0)), int(r.seen_since)])?
+        }
+    }
+    n
+}
+
+// ---- streams ----
+
+/// A URL-safe name: lowercase letters, digits and dashes.
+pub fn slugify(name: str) -> str {
+    let out = ""
+    let dash = false
+    for i in 0..name.len() {
+        let b = std.text.ascii_lower(name.byte(i))
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+            if dash && !out.is_empty() { out.push("-") }
+            std.text.push_ascii(mut out, std.text.Ascii(b))
+            dash = false
+        } else { dash = true }
+    }
+    if out.is_empty() { "stream" } else { out }
+}
+
+/// Create or replace the stream `slug` with exactly `feed_ids`; returns its id.
+pub fn save_stream(mut db: bsqlite.Database, name: str, slug: str, feed_ids: Vec<i64>, include: str, exclude: str) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    txn_begin(mut db)?
+    let r = try save_stream_rows(mut db, name, slug, feed_ids, include, exclude)
+    match move r {
+        .Ok(id) => { txn_commit(mut db)?; id },
+        .Err(e) => { txn_rollback(mut db); fail e },
+    }
+}
+
+/// `save_stream` without its own transaction, for callers that already hold one.
+pub fn save_stream_rows(mut db: bsqlite.Database, name: str, slug: str, feed_ids: Vec<i64>, include: str, exclude: str) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "INSERT INTO streams (slug, name, include, exclude) VALUES (?, ?, ?, ?)
+        ON CONFLICT (slug) DO UPDATE SET name = excluded.name, include = excluded.include, exclude = excluded.exclude",
+        [text(slug), text(name), text(include), text(exclude)])?
+    let rs = select(mut db, "SELECT id FROM streams WHERE slug = ?", [text(slug)])?
+    let id = cell_int(rs, 0, 0)
+    let _ = run(mut db, "DELETE FROM stream_feeds WHERE stream_id = ?", [int(id)])?
+    for f in feed_ids {
+        let _ = run(mut db, "INSERT OR IGNORE INTO stream_feeds (stream_id, feed_id) VALUES (?, ?)", [int(id), int(f)])?
+    }
+    id
+}
+
+pub fn delete_stream(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "DELETE FROM stream_feeds WHERE stream_id = ?", [int(id)])?
+    let _ = run(mut db, "DELETE FROM streams WHERE id = ?", [int(id)])?
+}
+
+pub fn list_streams(mut db: bsqlite.Database) -> Vec<StreamRow> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT id, slug, name, include, exclude FROM streams ORDER BY name", [])?
+    let links = select(mut db, "SELECT stream_id, feed_id FROM stream_feeds ORDER BY feed_id", [])?
+    let out: Vec<StreamRow> = []
+    for r in 0..rs.len() {
+        let id = cell_int(rs, r, 0)
+        let feeds = [cell_int(links, l, 1) for l in 0..links.len() if cell_int(links, l, 0) == id]
+        out.push(StreamRow { id, slug: cell_str(rs, r, 1), name: cell_str(rs, r, 2), include: cell_str(rs, r, 3), exclude: cell_str(rs, r, 4), feed_ids: feeds })
+    }
+    out
+}
+
+pub fn get_stream(mut db: bsqlite.Database, id: i64) -> Option<StreamRow> needs { std.sys.Fs } fails { StoreError } {
+    for s in move list_streams(mut db)? {
+        if s.id == id { return .Some(s) }
+    }
+    .None
+}
+
+pub fn stream_by_slug(mut db: bsqlite.Database, slug: str) -> Option<StreamRow> needs { std.sys.Fs } fails { StoreError } {
+    for s in move list_streams(mut db)? {
+        if s.slug == slug { return .Some(s) }
+    }
+    .None
+}
+
+// ---- scoring support ----
+
+pub fn meta_get(mut db: bsqlite.Database, key: str) -> str needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT value FROM meta WHERE key = ?", [text(key)])?
+    cell_str(rs, 0, 0)
+}
+
+pub fn meta_set(mut db: bsqlite.Database, key: str, value: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [text(key), text(value)])?
+}
+
+/// Keep at most `keep` meta rows whose key starts with `prefix`, dropping those with the oldest
+/// leading timestamp (values written as "<unix seconds>\n...").
+pub fn meta_trim_prefix(mut db: bsqlite.Database, prefix: str, keep: i64) needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT key, value FROM meta WHERE key LIKE ? ESCAPE '\\'", [text(like_pattern(prefix))])?
+    if rs.len().to_i64() <= keep { return }
+    let rows: Vec<(i64, str)> = []
+    for r in 0..rs.len() {
+        let v = cell_str(rs, r, 1)
+        let nl = (try v.find("\n")).ok() ?? 0
+        rows.push((std.num.parse_i64(std.text.from_utf8_lossy(v[0..nl])) ?? 0, cell_str(rs, r, 0)))
+    }
+    rows.sort_by { (a: (i64, str), b: (i64, str)) -> std.Ordering => a.0.cmp(b.0) }
+    let drop = rows.len().to_i64() - keep
+    for i in 0..drop.to_u64() { let _ = run(mut db, "DELETE FROM meta WHERE key = ?", [text(rows[i].1)])? }
+}
+
+/// The most recent items with vote `v` (1 or -1), newest vote first by item date.
+pub fn voted_items(mut db: bsqlite.Database, v: i64, limit: u64) -> Vec<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    list_items(mut db, ItemQuery { vote: v, limit })?
+}
+
+pub fn vote_count(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT count(*) FROM items WHERE vote != 0", [])?
+    cell_int(rs, 0, 0)
+}
+
+/// Unread items not scored yet, published after `since`, newest first.
+pub fn unscored_items(mut db: bsqlite.Database, since: i64, limit: u64) -> Vec<ItemRow> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "${ITEM_COLUMNS}i.published >= ? AND i.read = 0 AND i.score = -1 ORDER BY i.published DESC, i.id DESC LIMIT ?", [int(since), int(limit.to_i64())])?
+    let names = feed_names(mut db)?
+    let seen: Set<i64> = Set.new()
+    let out: Vec<ItemRow> = []
+    for r in 0..rs.len() {
+        let id = cell_int(rs, r, 0)
+        let group = if cell_int(rs, r, 10) != 0 { cell_int(rs, r, 10) } else { id }
+        if !seen.insert(group) { continue }
+        out.push(ItemRow {
+            id, feed_id: cell_int(rs, r, 1), feed_title: names.get(cell_int(rs, r, 1)) ?? "",
+            title: cell_str(rs, r, 2), link: cell_str(rs, r, 3), summary: cell_str(rs, r, 4),
+            published: cell_int(rs, r, 5), read: false, starred: cell_int(rs, r, 7) != 0,
+            vote: cell_int(rs, r, 8), score: -1, group,
+        })
+    }
+    out
+}
+
+/// 0..100, or -2 for "the model did not answer for this item".
+/// `profile` and `model` record what produced the score, to compare setups later.
+pub fn set_score(mut db: bsqlite.Database, id: i64, score: i64, profile: i64, model: str) needs { std.sys.Fs } fails { StoreError } {
+    let v = if score == -2 { -2i64 } else { std.num.clamp(score, 0, 100) }
+    let _ = run(mut db, "UPDATE items SET score = ?, score_profile = ?, score_model = ? WHERE id = ?", [int(v), int(profile), text(model), int(id)])?
+}
+
+/// Forget all scores (after the taste changed a lot, or switching scorer).
+pub fn clear_scores(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    run(mut db, "UPDATE items SET score = -1 WHERE score != -1", [])?
+}
+
+/// Scores of unread items are dropped so they are scored again (after the profile changed).
+pub fn clear_unread_scores(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    run(mut db, "UPDATE items SET score = -1 WHERE score != -1 AND read = 0", [])?
+}
+
+/// A voted item as the profile writer sees it.
+@derive(Eq, Show)
+pub struct VotedItem { pub vote: i64, pub title: str, pub feed: str, pub opened: bool }
+
+/// Up to `limit` votes of each kind, newest first.
+pub fn all_votes(mut db: bsqlite.Database, limit: u64) -> Vec<VotedItem> needs { std.sys.Fs } fails { StoreError } {
+    let out: Vec<VotedItem> = []
+    for v in [1i64, -1i64] {
+        let rs = select(mut db, "SELECT i.vote, i.title, CASE WHEN f.title = '' THEN f.url ELSE f.title END, i.opened
+            FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.vote = ? ORDER BY i.published DESC LIMIT ?", [int(v), int(limit.to_i64())])?
+        for r in 0..rs.len() {
+            out.push(VotedItem { vote: cell_int(rs, r, 0), title: cell_str(rs, r, 1), feed: cell_str(rs, r, 2), opened: cell_int(rs, r, 3) != 0 })
+        }
+    }
+    out
+}
+
+/// How many items match `q` (ignores limit/offset; stream keyword filters are not applied).
+pub fn count_items(mut db: bsqlite.Database, q: ItemQuery) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let sql = "SELECT count(*) FROM items i WHERE 1 = 1"
+    let params: Vec<bsqlite.OwnedVal> = []
+    if q.stream != 0 {
+        sql.push(" AND i.feed_id IN (SELECT feed_id FROM stream_feeds WHERE stream_id = ?)")
+        params.push(int(q.stream))
+    }
+    if q.feed != 0 {
+        sql.push(" AND i.feed_id = ?")
+        params.push(int(q.feed))
+    }
+    if q.unread_only { sql.push(" AND i.read = 0") }
+    if q.starred_only { sql.push(" AND i.starred = 1") }
+    if q.min_score >= 0 {
+        sql.push(" AND i.score >= ?")
+        params.push(int(q.min_score))
+    }
+    if q.vote != 0 {
+        sql.push(" AND i.vote = ?")
+        params.push(int(q.vote))
+    }
+    let rs = select(mut db, sql, params)?
+    cell_int(rs, 0, 0)
+}
+
+/// Unread items per stream in one query: (stream id, count).
+pub fn stream_unread_counts(mut db: bsqlite.Database) -> Vec<(i64, i64)> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT sf.stream_id, sum(f.unread) FROM stream_feeds sf JOIN feeds f ON f.id = sf.feed_id GROUP BY sf.stream_id", [])?
+    [(cell_int(rs, r, 0), cell_int(rs, r, 1)) for r in 0..rs.len()]
+}
+
+/// All unread articles: the per-feed counters minus unread extra copies of the same article.
+pub fn total_unread(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT sum(unread) FROM feeds", [])?
+    let dups = select(mut db, "SELECT count(*) FROM items WHERE dup_of > 0 AND read = 0", [])?
+    cell_int(rs, 0, 0) - cell_int(dups, 0, 0)
+}
+
+/// Unread items of one stream. Exact for plain streams; a stream with keyword filters counts its
+/// newest matches up to `cap` (shown as "cap+").
+/// `counts` is stream_unread_counts(), read once per page rather than once per stream.
+pub fn stream_unread(mut db: bsqlite.Database, s: StreamRow, counts: Vec<(i64, i64)>, cap: u64, now: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    if s.include.is_empty() && s.exclude.is_empty() {
+        for (id, n) in counts { if id == s.id { return n } }
+        return 0
+    }
+    list_items(mut db, ItemQuery { stream: s.id, unread_only: true, limit: cap, now })?.len().to_i64()
+}

@@ -1,0 +1,127 @@
+namespace venna
+
+const USAGE: str = "usage: venna serve            run the web app (settings from the environment)
+       venna read [-n N] [-s] [-f FEEDLIST] URL|FILE...
+  -n N        items to show per feed (default 10, 0 = all)
+  -s          show a one-line summary under each item
+  -f FILE     read sources from FILE, one per line (# comments ok)
+"
+
+struct Options {
+    sources: Vec<str> = []
+    limit: u64 = 10
+    summaries: bool = false
+}
+
+@derive(Eq, Show)
+struct UsageError { detail: str }
+
+/// Sources listed in a file: one per line, blank lines and `#` comments skipped.
+fn read_list(path: str) -> Vec<str> needs { std.sys.Fs } fails { UsageError } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail UsageError { detail: "cannot read feed list $path" },
+    }
+    [line.trim() for line in text.lines() if !line.trim().is_empty() && !line.trim().starts_with("#")]
+}
+
+fn parse_args(args: Vec<str>) -> Options needs { std.sys.Fs } fails { UsageError } {
+    let o = Options {}
+    loop (i: u64 = 0) {
+        if i >= args.len() { break }
+        let a = args[i].clone()
+        if a == "-n" || a == "-f" {
+            if i + 1 >= args.len() { fail UsageError { detail: "$a needs a value" } }
+            let v = args[i + 1].clone()
+            if a == "-n" {
+                o.limit = try { std.num.parse_u64(v)? } catch { _ => fail UsageError { detail: "-n wants a number, got $v" } }
+            } else {
+                o.sources.append_move(read_list(v)?)
+            }
+            continue(i + 2)
+        }
+        if a == "-s" { o.summaries = true }
+        else if a == "-h" || a == "--help" { fail UsageError { detail: "" } }
+        else if a.starts_with("-") { fail UsageError { detail: "unknown option $a" } }
+        else { o.sources.push(move a) }
+        continue(i + 1)
+    }
+    if o.sources.is_empty() { fail UsageError { detail: "no feeds given" } }
+    o
+}
+
+fn kind_name(k: FeedKind) -> str {
+    match k { .Rss => "RSS 2.0", .Atom => "Atom", .Rdf => "RSS 1.0", .Unknown => "?" }
+}
+
+fn render(mut out: std.bytes.Bytes, source: str, f: Feed, via: Via, o: Options) {
+    let title = if f.title.is_empty() { source.clone() } else { plain_text(f.title) }
+    out.push_str("\n== $title\n")
+    out.push_str("   ${kind_name(f.kind)} · ${f.items.len()} items · $source")
+    let _ = via
+    out.push_str("\n")
+    let n = if o.limit == 0 { f.items.len() } else { std.num.min(o.limit, f.items.len()) }
+    for i in 0..n {
+        let it = f.items[i]
+        let t = if it.title.is_empty() { "(untitled)" } else { shorten(plain_text(it.title), 110) }
+        out.push_str("  ${i + 1}. $t\n")
+        let meta: Vec<str> = []
+        if !it.date.is_empty() { meta.push(it.date.clone()) }
+        if !it.link.is_empty() { meta.push(it.link.clone()) }
+        if !meta.is_empty() { out.push_str("     ${std.text.join(meta, " · ")}\n") }
+        if o.summaries {
+            let s = plain_text(it.summary)
+            if !s.is_empty() { out.push_str("     ${shorten(s, 200)}\n") }
+        }
+    }
+    if n < f.items.len() { out.push_str("     … ${f.items.len() - n} more\n") }
+}
+
+/// Fetch, parse and print one source; returns false when it failed.
+fn show_one(source: str, o: Options) -> bool needs { DiscoverNeeds, std.sys.Stdio } {
+    let out = std.bytes.Bytes.new()
+    let ok = try {
+        let got = fetch_any(source)?
+        let f = parse(got.body)?
+        render(mut out, source, f, got.via, o)
+        true
+    } catch {
+        FetchFailed { detail } => { out.push_str("\n!! $source\n   fetch failed: $detail\n"); false },
+        ParseError { detail } => { out.push_str("\n!! $source\n   parse failed: $detail\n"); false },
+    }
+    std.sys.Stdio.write_out(out.view_of()) ?? ()
+    ok
+}
+
+/// `venna read ...`: print feeds in the terminal.
+pub fn read_command(args: Vec<str>) -> u8 needs { DiscoverNeeds, std.sys.Stdio } {
+    let o = try { parse_args(args)? } catch {
+        UsageError { detail } => {
+            if !detail.is_empty() { std.sys.Stdio.eprintln("venna: $detail") }
+            std.sys.Stdio.eprintln(USAGE)
+            return 2u8
+        },
+    }
+    let failed: u64 = 0
+    for s in o.sources {
+        if !show_one(s, o) { failed = failed + 1 }
+    }
+    if failed > 0 {
+        std.sys.Stdio.eprintln("\n$failed of ${o.sources.len()} feeds failed")
+        return 1u8
+    }
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let verb = args.get_cloned(0) ?? ""
+    let rest: Vec<str> = if args.len() > 0 { args.slice(1, args.len()) } else { [] }
+    provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), std.tasks.PoolTasks } {
+        if verb == "--health" { return if healthy() { 0u8 } else { 1u8 } }
+        if verb == "read" { return read_command(rest) }
+        if verb == "bench-db" && rest.len() == 1 { return bench_db_command(rest[0]) }
+        if verb == "serve" || verb == "" { return serve_command() }
+        std.sys.Stdio.eprintln(USAGE)
+        2u8
+    }
+}

@@ -1,0 +1,86 @@
+<p align="center"><img src="assets/venna-logo.png" alt="Venna" width="160"></p>
+
+# Venna
+
+A self-hosted feed reader written in [Blood](https://github.com/anomalyco/blood). It collects RSS and Atom
+feeds, combines them into streams you can subscribe to anywhere, keeps read state in sync across every
+device and reader, and learns what you like from your 👍/👎 votes.
+
+> [!WARNING]
+> Blood is pre-alpha, and its TLS is unaudited.
+
+Venna speaks **TLS 1.3 only**. Feeds from servers that only offer TLS 1.2 (a minority; e.g. hnrss.org and
+xkcd.com in December 2026) fail with a clear message. All dependencies are Blood's own packages. Run Venna on a trusted network (LAN or Tailscale);
+> do not expose it to the internet.
+
+Security measures, in short: token login with an HMAC session cookie (`SameSite=Strict`, `Secure` over https),
+cross-site write checks, a strict Content-Security-Policy, signed `/open` links, limits on what one feed can
+store, public-only fetching for addresses Venna did not get from you (links advertised by pages, LLM suggestions),
+and a hardened container (non-root, read-only filesystem, no capabilities).
+
+## What it does
+
+- **Feeds**: RSS 2.0, RSS 1.0 (RDF) and Atom, including Latin-1/Windows-1252 feeds. Paste a site address
+  and Venna finds its feed. OPML import and export. A Browse page of ~640 curated, working feeds by topic
+  and country (from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0).
+- **Streams**: named combinations of feeds with optional keyword filters, served as RSS and Atom at
+  `/streams/<name>.rss`. The same story from several feeds shows once.
+- **Synced read state**: every link Venna hands out goes through `/open/<id>`, which marks the item read
+  and redirects to the article, so opening an item in Homarr, a phone reader or the web UI reads it everywhere.
+- **Taste**: thumbs up/down on any item. An LLM writes an editable taste profile from your votes; a
+  decision model (e.g. TypeSafe Jev via OpenRouter, or Kev-4B on your own GPU) or an LLM scores new items
+  against it, and **For you** shows the best ones.
+- **Web app**: a server-rendered reader that installs on phones (manifest, offline copy, icons).
+- **Homarr**: a custom widget with tabs per stream or feed, thumbnails, votes and synced opening
+  (`homarr-widget/`).
+- **Extras**: item thumbnails, Hacker News points and top comments, feed suggestions from an LLM
+  (each one fetched and checked before it is shown).
+
+## Run it
+
+```sh
+cp compose.example.yml compose.yml
+cp .env.example .env        # set PUBLIC_URL and API_TOKEN at least
+docker compose up -d
+```
+
+Then open `PUBLIC_URL` and log in with the token. Step-by-step instructions (TrueNAS, HTTPS, Homarr) are in
+[docs/deploy.md](docs/deploy.md). All settings are listed in [.env.example](.env.example).
+
+The image is built by GitHub Actions on every push to `main` and weekly: `ghcr.io/turdutra/venna:latest`.
+
+## Develop
+
+You need Blood 0.0.20 and Clang.
+
+```sh
+blood pkg fetch
+blood check && blood test
+blood build venna.main -o venna
+./venna serve                         # settings from the environment, see .env.example
+./venna read https://example.com/feed # print a feed in the terminal
+```
+
+- `docker build --target test .` builds and runs every test; `tests/image.sh IMAGE` smoke-tests an image.
+- `blood bench` and `venna bench-db PATH` measure performance; see [docs/performance-2026-12.md](docs/performance-2026-12.md).
+- `tests/fake_models.py` stands in for the decision and chat APIs, to try scoring without an API key.
+- Icons are generated from `assets/venna-logo.png` by `tools/make_icons.py`; the curated list by
+  `tools/make_curated.py`, which keeps only feeds Venna itself could read
+  (`tools/data/venna_check.tsv`: TLS 1.2-only servers and feeds over 8 MB are left out).
+
+## Layout
+
+| File | What it holds |
+|---|---|
+| `feed.blood`, `dates.blood` | Feed parser and date handling |
+| `store.blood`, `dedup.blood` | SQLite storage (bsqlite), retention, cross-feed duplicates |
+| `fetch.blood`, `discover.blood` | Downloading, feed discovery, curated list, OPML |
+| `app.blood`, `server.blood` | Settings, poller, HTTP API |
+| `ui.blood`, `pwa.blood`, `widget.blood`, `export.blood` | Web UI, phone app, Homarr data, served feeds |
+| `profile.blood`, `scoring.blood`, `llm.blood` | Taste profile, scoring, model clients |
+| `hn.blood` | Hacker News comments |
+
+## License
+
+[MIT](LICENSE). The curated feed list comes from
+[plenaryapp/awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds) (CC0-1.0).

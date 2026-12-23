@@ -1,0 +1,60 @@
+# Venna: copy to compose.yml next to a .env made from .env.example, then `docker compose up -d`.
+# Optional extras start only when asked for:
+#   docker compose --profile rsshub up -d      feeds for sites without RSS (RSSHub)
+#   docker compose --profile gpu up -d         local decision model (Kev-4B) on an NVIDIA GPU
+# The extras are not tested with Venna yet; see docs/deploy.md.
+
+services:
+  venna:
+    image: ghcr.io/turdutra/venna:latest
+    container_name: venna
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      PORT: "8080"
+    ports:
+      - "${VENNA_PORT:-8095}:8080"
+    volumes:
+      # A dataset owned by uid/gid 568 (TrueNAS "apps"), mode 700. Holds venna.db and venna.db-wal;
+      # a dataset snapshot covers both.
+      - ${VENNA_DATA:-/mnt/tank/apps/venna}:/data
+    # Hardening: nothing but /data and /tmp is writable, no privileges, bounded resources.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+
+  rsshub:
+    profiles: [rsshub]
+    image: diygod/rsshub:2026-12-09
+    container_name: venna-rsshub
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: memory
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    # No published port: Venna reaches it as http://rsshub:1200/<route> (subscribe to that URL in Venna).
+
+  llama:
+    profiles: [gpu]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13409
+    container_name: venna-llama
+    restart: unless-stopped
+    # Kev-4B, an open decision model; Q8_0 is about 4.5 GB of VRAM. If the GPU is shared (e.g. with
+    # Jellyfin transcoding), pick a smaller quantization. Then set in .env:
+    #   DECISIONS_URL=http://llama:8080/v1/systemone   DECISIONS_MODEL=kev-4b
+    command: ["-hf", "ggml-org/Kev-4B-GGUF:Q8_0", "--host", "0.0.0.0", "--port", "8080", "-ngl", "999"]
+    volumes:
+      - ${LLAMA_CACHE:-/mnt/tank/apps/venna-llama}:/root/.cache/llama.cpp
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

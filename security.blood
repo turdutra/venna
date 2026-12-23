@@ -1,0 +1,40 @@
+/// Session cookies, signed item links and response headers.
+namespace venna
+
+/// The login cookie's value: an HMAC of the token, so a leaked cookie does not reveal the token
+/// (which also opens the API).
+pub fn session_value(token: str) -> str {
+    std.enc.hex_str(std.crypto.hmac_sha256(std.bytes.of_str(token), std.bytes.of_str("venna-session-v1")))
+}
+
+/// Signature on `/open/<id>` links: without it nobody can walk through ids to mark items read or
+/// collect article links. 64 bits of an HMAC under a secret kept in the database.
+pub fn open_sig(secret: str, id: i64) -> str {
+    let mac = std.crypto.hmac_sha256(std.bytes.of_str(secret), std.bytes.of_str("open:$id"))
+    std.enc.hex_str(mac[0..8])
+}
+
+pub fn open_sig_ok(secret: str, id: i64, given: str) -> bool {
+    std.crypto.ct_eq(open_sig(secret, id), given)
+}
+
+/// The secret for signed links: read from the database, made once with 32 random bytes.
+pub fn load_open_secret(mut db: bsqlite.Database) -> str needs { std.sys.Fs, std.sys.Random } fails { StoreError } {
+    let have = meta_get(mut db, "open_secret")?
+    if have.len() >= 32 { return have }
+    let bytes = (try std.sys.Random.bytes(32)).ok() ?? fail StoreError { detail: "no random source for the link secret" }
+    let secret = std.enc.hex_str(bytes)
+    meta_set(mut db, "open_secret", secret)?
+    secret
+}
+
+/// Content-Security-Policy for every page: scripts and styles only from Venna itself (no inline
+/// script), pictures from anywhere (feed thumbnails), no framing by other sites.
+pub const CSP: str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http: https: data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"
+
+/// Headers every response gets.
+pub fn harden(move r: http.Response) -> http.Response {
+    r.with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "no-referrer")
+        .with_header("Content-Security-Policy", CSP)
+}

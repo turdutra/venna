@@ -1,0 +1,185 @@
+namespace venna
+
+@derive(Eq, Show)
+pub struct FetchFailed {
+    pub detail: str
+    /// Seconds the server asked us to wait (429/503 with Retry-After), 0 otherwise.
+    pub retry_after: i64 = 0
+}
+
+/// Where the bytes came from: a file, or the web.
+@derive(Copy, Eq, Show)
+pub enum Via { File, Blood }
+
+pub struct Fetched {
+    pub body: Vec<u8>
+    pub via: Via
+    /// The server answered 304: unchanged since the validators we sent.
+    pub not_modified: bool = false
+    /// Validators to send next time (`ETag`, `Last-Modified`), "" when the server gave none.
+    pub etag: str = ""
+    pub last_modified: str = ""
+}
+
+/// What we know about a feed from its last successful download.
+pub struct Validators { pub etag: str = "", pub last_modified: str = "" }
+
+
+pub fn is_url(s: str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
+
+/// Limits for one download, all hops together.
+priv const MAX_REDIRECTS: u64 = 5
+priv const FETCH_SECONDS: i64 = 60
+priv const HOP_MS: i64 = 30_000
+
+/// One request, no redirects followed.
+struct Hop {
+    status: u16
+    location: str
+    etag: str
+    last_modified: str
+    retry_after: str
+    gzip: bool
+    body: Vec<u8>
+}
+
+/// The largest body read (also after gunzip), as Blood's buffered client allows.
+priv const MAX_BODY_BYTES: u64 = 8_388_608
+
+priv fn hop_request(url: str, v: Validators, timeout_ms: i64) -> http.ClientRequest fails { FetchFailed } {
+    try {
+        // No User-Agent of our own: Blood's client always sends "User-Agent: blood", and a
+        // second one makes some servers answer 400 (chessbase, k.img.com.ua, diariodelweb).
+        let r = http.ClientRequest.get(url).with_header("Accept-Encoding", "gzip")?
+        // Validators come from servers: only plain header text is sent back.
+        if !v.etag.is_empty() && v.etag.len() < 256 && !v.etag.contains("\n") && !v.etag.contains("\r") { r = r.with_header("If-None-Match", v.etag)? }
+        if !v.last_modified.is_empty() && v.last_modified.len() < 64 && !v.last_modified.contains("\n") && !v.last_modified.contains("\r") { r = r.with_header("If-Modified-Since", v.last_modified)? }
+        let t = timeout_ms.to_u64()
+        r.with_timeout(http.ClientTimeout { connect_ms: t, headers_ms: t, total_ms: t, idle_ms: t })
+    } catch {
+        _ => fail FetchFailed { detail: "bad request header" },
+    }
+}
+
+/// One request over whichever TLS is provided. The address is checked as it is connected to
+/// (`allow_private_ips`), so DNS tricks cannot reach the LAN.
+priv fn exchange(req: http.ClientRequest, cfg: http.StreamConfig) -> Hop
+    needs { http.Tls, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.ClientError }
+{
+    let s = http.HttpStream.open(req, cfg)?
+    defer http.HttpStream.close(move s)
+    let status = s.status()
+    let body: Vec<u8> = if status >= 200 && status < 300 { s.read_all_bytes()? } else { [] }
+    Hop {
+        status,
+        location: s.header("location") ?? "",
+        etag: s.header("etag") ?? "",
+        last_modified: s.header("last-modified") ?? "",
+        retry_after: s.header("retry-after") ?? "",
+        gzip: std.text.eq_ignore_ascii_case((s.header("content-encoding") ?? "").trim(), "gzip"),
+        body,
+    }
+}
+
+/// One hop. Blood's TLS speaks TLS 1.3 only (no TLS 1.2 by choice: see README).
+priv fn hop(url: str, v: Validators, private_ok: bool, timeout_ms: i64) -> Hop
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { http.ClientError, FetchFailed }
+{
+    let req = hop_request(url, v, timeout_ms)?
+    let cfg = http.StreamConfig { allow_http: true, allow_private_ips: private_ok, max_body_bytes: .Some(MAX_BODY_BYTES + 1) }
+    provide { http.tls.Live } { exchange(req, cfg)? }
+}
+
+/// A handshake the server refused for its TLS version (alerts protocol_version 70,
+/// handshake_failure 40, insufficient_security 71): a server that only speaks TLS 1.2.
+pub fn tls_version_refused(e: http.ClientError) -> bool {
+    let .Request { kind, .. } = e else { return false }
+    let .Tls { detail, .. } = kind else { return false }
+    detail.contains("code: 70") || detail.contains("code: 40") || detail.contains("code: 71")
+        // Some TLS 1.2-only servers just hang up after our TLS 1.3-only hello
+        // (the42.ie, thejournal.ie, rss.amperwave.net).
+        || (detail.contains("code: 0,") && detail.contains("Phase.ServerHello"))
+}
+
+/// Seconds from a Retry-After value (seconds or an HTTP date), kept within 1 minute .. 1 day.
+pub fn retry_seconds(value: str, now: i64) -> i64 {
+    let v = value.trim()
+    if v.is_empty() { return 0 }
+    let secs = std.num.parse_i64(v) ?? ((parse_rfc822(v) ?? now) - now)
+    std.num.clamp(secs, 60, 86_400)
+}
+
+/// Download `start`, following at most 5 redirects within 60 seconds in all.
+/// `public_only`: the reader did not choose this URL, so only public addresses. Otherwise the
+/// starting site may be on the LAN, but a redirect to another site must be public: a public feed
+/// cannot send Venna into the LAN. Bodies sent with gzip are unpacked (8 MB at most).
+pub fn fetch_hops(start: str, v: Validators, public_only: bool) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
+    if !is_url(start) { fail FetchFailed { detail: "not an http(s) URL" } }
+    let deadline = now_s() + FETCH_SECONDS
+    let origin = url_origin(start)
+    let cur = start.trim()
+    for _ in 0..MAX_REDIRECTS + 1 {
+        let left = deadline - now_s()
+        if left <= 0 { fail FetchFailed { detail: "gave up after $FETCH_SECONDS s" } }
+        let public = public_only || url_origin(cur) != origin
+        let timeout = std.num.min(HOP_MS, left * 1000)
+        let h = try { hop(cur, v, !public, timeout)? } catch {
+            FetchFailed { detail, retry_after } => fail FetchFailed { detail, retry_after },
+            e => {
+                if tls_version_refused(e) {
+                    fail FetchFailed { detail: "${url_origin(cur)} only speaks TLS 1.2; Venna supports TLS 1.3 only" }
+                }
+                fail FetchFailed { detail: std.text.show(e) }
+            },
+        }
+        if h.status == 301 || h.status == 302 || h.status == 303 || h.status == 307 || h.status == 308 {
+            let next = resolve_url(cur, h.location)
+            if !is_url(next) { fail FetchFailed { detail: "HTTP ${h.status} from $cur without a usable Location" } }
+            cur = next
+            continue
+        }
+        let via = Via.Blood
+        if h.status == 304 { return Fetched { body: [], via, not_modified: true, etag: v.etag.clone(), last_modified: v.last_modified.clone() } }
+        if h.status == 429 || h.status == 503 {
+            fail FetchFailed { detail: "HTTP ${h.status} from $cur", retry_after: retry_seconds(h.retry_after, now_s()) }
+        }
+        if h.status < 200 || h.status > 299 { fail FetchFailed { detail: "HTTP ${h.status} from $cur" } }
+        let Hop { body, gzip, etag, last_modified, .. } = move h
+        if body.len() > MAX_BODY_BYTES { fail FetchFailed { detail: "more than 8 MB from $cur" } }
+        let data = if gzip {
+            std.compress.gzip.decompress(body, MAX_BODY_BYTES) catch {
+                std.compress.gzip.Error.OutputTooLarge => fail FetchFailed { detail: "more than 8 MB (unpacked) from $cur" },
+                e => fail FetchFailed { detail: "bad gzip data (${std.text.show(e)}) from $cur" },
+            }
+        } else { body }
+        return Fetched { body: data, via, etag, last_modified }
+    }
+    fail FetchFailed { detail: "more than $MAX_REDIRECTS redirects from $start" }
+}
+
+/// The poller's fetch: conditional on what the last download told us.
+pub fn fetch_feed(url: str, v: Validators) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
+    fetch_hops(url, v, false)?
+}
+
+/// The server's fetch: web URLs only (never a local file), the reader's own choice of address.
+pub fn fetch_web(url: str) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
+    fetch_hops(url, Validators {}, false)?
+}
+
+/// For URLs the reader did not choose (links a page advertises, LLM suggestions): public addresses only.
+pub fn fetch_public(url: str) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
+    fetch_hops(url, Validators {}, true)?
+}
+
+/// Read a feed from a URL or a local path (the terminal reader; the server uses fetch_web).
+pub fn fetch_any(source: str) -> Fetched needs { DiscoverNeeds } fails { FetchFailed } {
+    if !is_url(source) {
+        let body = try { std.sys.Fs.read(source)? } catch {
+            std.sys.IoError { .. } => fail FetchFailed { detail: "cannot read file $source" },
+        }
+        return Fetched { body, via: .File }
+    }
+    fetch_hops(source, Validators {}, false)?
+}

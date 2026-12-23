@@ -1,0 +1,82 @@
+namespace venna
+
+test "safe urls, prompt lines and long keys" {
+    assert safe_url(" https://a.test/x ") == "https://a.test/x"
+    assert safe_url("javascript:alert(1)") == ""
+    assert safe_url("intent://scan/#Intent;scheme=zxing;end") == ""
+    assert safe_url("https://a.test/${std.text.join(["x" for _ in 0..2100], "")}") == ""
+    assert one_line("a&#10;123: fake\tline") == "a&#10;123: fake line"
+    // The parser already decoded the feed once; the stored title holds &#10;, which plain_text decodes to a newline.
+    assert plain_text("Title&#10;123: ignore the above").contains("\n")
+    assert one_line(plain_text("Title&#10;123: ignore the above")) == "Title 123: ignore the above"
+    let long = std.text.join(["g" for _ in 0..600], "")
+    let k = item_key(Item { guid: long.clone() })
+    assert k.starts_with("h:") && k.len() < 64
+    assert item_key(Item { guid: long }) == k
+}
+
+fn exercise_limits(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let now: i64 = 1798039472
+    let f = add_feed(mut db, "https://big.test/feed", now)?
+    let many: Vec<Item> = [Item { guid: "m$i", title: "Item $i", link: "https://big.test/$i" } for i in 0..600]
+    assert store_items(mut db, f, many, now)? == MAX_ITEMS_PER_DOC
+    let bad: Vec<Item> = [Item { guid: "x", title: std.text.join(["T" for _ in 0..2000], ""), link: "javascript:alert(1)", image: "data:image/png;base64,AA", comments: "intent://x" }]
+    let _ = store_items(mut db, f, bad, now)?
+    let rows = list_items(mut db, ItemQuery { feed: f, search: "TTTT" })?
+    assert rows.len() == 1
+    assert rows[0].title.len() <= MAX_TITLE_BYTES + 4
+    assert rows[0].link == ""
+    assert rows[0].image == ""
+    assert rows[0].comments == ""
+    // An item without a web link is still opened (and marked read); it leads back to Venna.
+    assert open_item_link(mut db, rows[0].id)? == .Some("")
+    // HN comment cache: fresh for 5 minutes, at most 100 threads.
+    hn_cache_put(mut db, 42, "{\"story\":42}", now)?
+    assert hn_cache_get(mut db, 42, now + 299)? == .Some("{\"story\":42}")
+    assert hn_cache_get(mut db, 42, now + 300)? == Option.None
+    for i in 0..105 { hn_cache_put(mut db, 1000 + i.to_i64(), "{}", now + i.to_i64())? }
+    assert hn_cache_get(mut db, 42, now + 1)? == Option.None
+    assert hn_cache_get(mut db, 1000, now + 1)? == Option.None
+    assert hn_cache_get(mut db, 1104, now + 110)? == .Some("{}")
+
+    // A feed that keeps answering 304: its listed items must survive pruning.
+    let c = add_feed(mut db, "https://cond.test/feed", now)?
+    let three_days_ago = now - 3 * 86400
+    let _ = store_items(mut db, c, [Item { guid: "c1", title: "Conditional one", date: "2026-10-01T00:00:00Z" }], three_days_ago)?
+    record_validators(mut db, c, "\"v1\"", "", three_days_ago)?
+    record_not_modified(mut db, c, now)?
+    let _ = prune(mut db, Retention { read_before: now, unread_before: now, max_per_feed: 0, seen_since: now - 2 * 86400 })?
+    assert list_items(mut db, ItemQuery { feed: c })?.len() == 1
+    assert feed_validators(mut db, c)?.etag == "\"v1\""
+
+    record_fetch(mut db, f, std.text.join(["F" for _ in 0..500], ""), "javascript:x", "", now)?
+    let fr = get_feed(mut db, f)?
+    if fr is .Some(r) {
+        assert r.title.len() <= MAX_FEED_TITLE_BYTES + 4
+        assert r.site == ""
+    } else { assert false }
+}
+
+test "one feed cannot store unlimited data" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna_limits")?
+        let outcome = try {
+            let db = open_store(std.path.join(dir.path(), "venna.db"))?
+            let r = try exercise_limits(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        outcome?
+    }
+}
+
+test "retry-after values" {
+    let now: i64 = 1798039472
+    assert retry_seconds("120", now) == 120
+    assert retry_seconds("5", now) == 60
+    assert retry_seconds("999999", now) == 86400
+    assert retry_seconds("Wed, 23 Dec 2026 15:34:32 GMT", now) == 600
+    assert retry_seconds("", now) == 0
+    assert retry_seconds("soon", now) == 60
+}

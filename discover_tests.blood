@@ -1,0 +1,58 @@
+namespace venna
+
+test "urls and advertised feeds" {
+    assert url_origin("https://Example.com/a/b?x=1") == "https://Example.com"
+    assert url_origin("http://h.test") == "http://h.test"
+    assert resolve_url("https://h.test/blog/post.html", "/feed.xml") == "https://h.test/feed.xml"
+    assert resolve_url("https://h.test/blog/post.html", "feed.xml") == "https://h.test/blog/feed.xml"
+    assert resolve_url("https://h.test/blog/", "//cdn.test/f.xml") == "https://cdn.test/f.xml"
+    assert resolve_url("https://h.test/x", "https://o.test/f") == "https://o.test/f"
+    let html = "<html><head><LINK REL=\"alternate\" TYPE=\"application/rss+xml\" title=\"Posts\" href=\"/rss.xml\"><link rel='alternate' type='application/atom+xml' href='https://h.test/atom?a=1&amp;b=2'/><link rel=\"stylesheet\" href=\"/s.css\"><link rel=\"alternate\" hreflang=\"pt\" href=\"/pt\"></head>"
+    let found = advertised_feeds(html, "https://h.test/page")
+    assert found.len() == 2
+    assert found[0] == "https://h.test/rss.xml"
+    assert found[1] == "https://h.test/atom?a=1&b=2"
+    assert known_feed("https://www.reddit.com/r/Physics/") == "https://www.reddit.com/r/Physics/.rss"
+    assert known_feed("https://github.com/anomalyco/blood") == "https://github.com/anomalyco/blood/releases.atom"
+    assert known_feed("https://example.com/") == ""
+}
+
+test "curated list loads" {
+    let all = curated_feeds()
+    assert all.len() > 500
+    let br = [f.title.clone() for f in all if f.group == "Brazil"]
+    assert br.len() > 0
+}
+
+test "opml round trip" {
+    let feeds: Vec<FeedRow> = [
+        FeedRow { id: 1, url: "https://a.test/f", title: "A & co", site: "https://a.test", recipe: "", last_fetch: 0, last_error: "", unread: 0 },
+        FeedRow { id: 2, url: "https://b.test/f", title: "", site: "", recipe: "", last_fetch: 0, last_error: "", unread: 0 },
+    ]
+    let streams: Vec<StreamRow> = [StreamRow { id: 1, slug: "news", name: "News \"daily\"", include: "", exclude: "", feed_ids: [1] }]
+    let doc = render_opml(feeds, streams, 1798039472)
+    let e = parse_opml(std.bytes.of_str(doc))?
+    assert e.len() == 2
+    assert e[0].category == "News \"daily\""
+    assert e[0].title == "A & co"
+    assert e[1].category == ""
+    assert e[1].url == "https://b.test/f"
+    // FreshRSS-style nesting with text-only categories.
+    let fresh = "<opml version=\"2.0\"><body><outline text=\"Tech\"><outline text=\"HN\" type=\"rss\" xmlUrl=\"https://hn.test/rss\"/></outline><outline text=\"Loose\" xmlUrl=\"https://l.test/rss\"></outline></body></opml>"
+    let f2 = parse_opml(std.bytes.of_str(fresh))?
+    assert f2.len() == 2
+    assert f2[0].category == "Tech"
+    assert f2[1].category == ""
+}
+
+test "unquoted attribute values keep their slashes" {
+    assert html_attr("<link rel=alternate type=application/rss+xml href=/feed.xml>", "type") == "application/rss+xml"
+    assert html_attr("<link rel=alternate type=application/rss+xml href=/feed.xml>", "href") == "/feed.xml"
+    let found = advertised_feeds("<link rel=alternate type=application/rss+xml href=/rss>", "https://h.test/")
+    assert found.len() == 1
+    assert found[0] == "https://h.test/rss"
+}
+
+test "older items keep the search" {
+    assert view_href(View { search: "kyiv metro", page: 2 }) == "/?q=kyiv%20metro&page=2"
+}

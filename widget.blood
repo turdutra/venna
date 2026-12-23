@@ -1,0 +1,98 @@
+/// `/api/widget`: everything the Homarr widget shows, in one response (Homarr widgets cannot
+/// pass parameters to their loading request, so each tab's items come precomputed).
+namespace venna
+
+@derive(std.Json)
+pub struct WidgetItem {
+    pub id: i64
+    pub title: str
+    pub feed: str
+    /// "5m", "3h", "2d".
+    pub age: str
+    /// `/open/<id>` on this app: marks read, then redirects to the article.
+    pub open_url: str
+    pub read: bool
+    pub vote: i64
+    pub score: i64
+    /// Picture URL or "".
+    pub image: str
+    /// Discussion link or "".
+    pub comments_url: str
+    /// "▲ 193 · 💬 43" for hnrss items, "💬" for other items with a discussion, else "".
+    pub comments_label: str
+}
+
+@derive(std.Json)
+pub struct WidgetTab {
+    /// "all", "s<id>" (stream) or "f<id>" (feed): the Tabs value.
+    pub key: str
+    pub name: str
+    pub unread: i64
+    pub items: Vec<WidgetItem>
+}
+
+@derive(std.Json)
+pub struct WidgetData {
+    pub total_unread: i64
+    pub tabs: Vec<WidgetTab>
+}
+
+pub fn comments_label(r: ItemRow) -> str {
+    if r.comments.is_empty() { return "" }
+    let (points, count) = hnrss_counts(r.summary)
+    if points >= 0 { "▲ $points · 💬 ${std.num.max(count, 0)}" } else { "💬" }
+}
+
+pub fn age_label(published: i64, now: i64) -> str {
+    let d = if now > published { now - published } else { 0 }
+    if d < 3600 { "${std.num.max(d / 60, 1)}m" }
+    else if d < 86400 { "${d / 3600}h" }
+    else { "${d / 86400}d" }
+}
+
+priv fn widget_items(rows: Vec<ItemRow>, base: str, now: i64, secret: str) -> Vec<WidgetItem> {
+    [WidgetItem {
+        id: r.id, title: plain_text(r.title), feed: plain_text(r.feed_title), age: age_label(r.published, now),
+        open_url: open_link(base, r.id, secret), read: r.read, vote: r.vote, score: r.score,
+        image: r.image.clone(), comments_url: r.comments.clone(), comments_label: comments_label(r),
+    } for r in rows]
+}
+
+/// `tabs`: "streams" (default; falls back to feeds when there are none), "feeds" or "both".
+/// `for_you_min` of -1 leaves out the "For you" tab (no scorer configured).
+pub fn widget_data(mut db: bsqlite.Database, base: str, tabs: str, limit: u64, unread_only: bool, for_you_min: i64, now: i64, secret: str)
+    -> WidgetData needs { std.sys.Fs } fails { StoreError }
+{
+    let out: Vec<WidgetTab> = []
+    // Unread counts need every unread item, not just the shown ones.
+    let all_unread = total_unread(mut db)?
+    let shown = list_items(mut db, ItemQuery { unread_only, limit, now })?
+    out.push(WidgetTab { key: "all", name: "All", unread: all_unread, items: widget_items(shown, base, now, secret) })
+    if for_you_min >= 0 {
+        let fy_unread = list_items(mut db, ItemQuery { min_score: for_you_min, unread_only: true, limit: 100, now })?.len().to_i64()
+        let fy = list_items(mut db, ItemQuery { min_score: for_you_min, unread_only, limit, now })?
+        out.push(WidgetTab { key: "foryou", name: "For you", unread: fy_unread, items: widget_items(fy, base, now, secret) })
+    }
+
+    let streams = list_streams(mut db)?
+    let want_streams = tabs != "feeds" && !streams.is_empty()
+    let want_feeds = tabs == "feeds" || tabs == "both" || streams.is_empty()
+    if want_streams {
+        let counts = stream_unread_counts(mut db)?
+        for s in streams {
+            let unread = stream_unread(mut db, s, counts, 100, now)?
+            let rows = list_items(mut db, ItemQuery { stream: s.id, unread_only, limit, now })?
+            out.push(WidgetTab { key: "s${s.id}", name: s.name.clone(), unread, items: widget_items(rows, base, now, secret) })
+        }
+    }
+    if want_feeds {
+        for f in list_feeds(mut db)? {
+            let rows = list_items(mut db, ItemQuery { feed: f.id, unread_only, limit, now })?
+            // A feed that never worked would only add an empty tab.
+            if f.last_fetch > 0 && !f.last_error.is_empty() && f.title.is_empty() && rows.is_empty() { continue }
+            let name = if f.title.is_empty() { f.url.clone() } else { plain_text(f.title) }
+            out.push(WidgetTab { key: "f${f.id}", name: shorten(name, 24), unread: f.unread, items: widget_items(rows, base, now, secret) })
+        }
+    }
+    WidgetData { total_unread: all_unread, tabs: out }
+}

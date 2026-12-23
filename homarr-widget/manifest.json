@@ -1,0 +1,115 @@
+{
+  "$schema": "homarr-custom-widget-v2",
+  "name": "Blood RSS",
+  "description": "Unread items from Venna in tabs (all, each stream or feed). Opening an item marks it read in the app; thumbs up/down train your preferences.",
+  "iconUrl": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@master/svg/freshrss.svg",
+  "sources": {
+    "default": {
+      "name": "Venna",
+      "baseUrl": "https://your-service.example.com",
+      "auth": "bearer"
+    }
+  },
+  "requests": {
+    "feed": {
+      "trigger": "manual",
+      "path": "/api/widget",
+      "query": {
+        "tabs": {
+          "$option": "tabs"
+        },
+        "limit": {
+          "$option": "limit"
+        },
+        "unread": {
+          "$option": "unread"
+        }
+      },
+      "cacheSeconds": 0
+    },
+    "vote": {
+      "kind": "action",
+      "method": "POST",
+      "path": "/api/items/{param:id}/vote",
+      "body": {
+        "value": {
+          "$param": "value"
+        }
+      },
+      "permission": "modify",
+      "invalidates": [
+        "feed"
+      ]
+    },
+    "read": {
+      "kind": "action",
+      "method": "POST",
+      "path": "/api/items/{param:id}/read",
+      "body": {
+        "value": true
+      },
+      "permission": "modify",
+      "invalidates": [
+        "feed"
+      ]
+    }
+  },
+  "options": {
+    "tabs": {
+      "label": "Tabs",
+      "control": "select",
+      "default": "streams",
+      "choices": [
+        {
+          "label": "Streams",
+          "value": "streams"
+        },
+        {
+          "label": "Feeds",
+          "value": "feeds"
+        },
+        {
+          "label": "Streams and feeds",
+          "value": "both"
+        }
+      ]
+    },
+    "limit": {
+      "label": "Items per tab",
+      "control": "number",
+      "default": 15,
+      "min": 1,
+      "max": 100
+    },
+    "unread": {
+      "label": "Show",
+      "control": "select",
+      "default": "1",
+      "choices": [
+        {
+          "label": "Unread only",
+          "value": "1"
+        },
+        {
+          "label": "All items",
+          "value": "0"
+        }
+      ]
+    },
+    "images": {
+      "label": "Thumbnails",
+      "control": "select",
+      "default": "show",
+      "choices": [
+        {
+          "label": "Show",
+          "value": "show"
+        },
+        {
+          "label": "Hide",
+          "value": "hide"
+        }
+      ]
+    }
+  }
+}

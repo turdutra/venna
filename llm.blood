@@ -1,0 +1,118 @@
+/// One call to a chat model: OpenAI-compatible (OpenAI, DeepSeek, Ollama, LM Studio, llama.cpp,
+/// OpenRouter, ...) or Anthropic. Answers are plain text; callers ask for JSON and use `json_object_in`.
+namespace venna
+
+@derive(Copy, Eq, Show)
+pub enum Provider { None, OpenAi, Anthropic }
+
+pub struct LlmConfig {
+    pub provider: Provider = Provider.None
+    /// e.g. https://api.deepseek.com, http://192.168.1.20:11434/v1, https://api.anthropic.com
+    pub base_url: str = ""
+    pub model: str = ""
+    pub api_key: str = ""
+    pub timeout_ms: u64 = 120_000
+}
+
+@derive(Eq, Show)
+pub struct LlmError { pub detail: str }
+
+pub fn llm_ready(c: LlmConfig) -> bool { !(c.provider is .None) && !c.model.is_empty() && !c.base_url.is_empty() }
+
+/// Settings from LLM_PROVIDER (openai | deepseek | anthropic | ollama), LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.
+pub fn llm_config(provider: str, base_url: str, model: str, key: str) -> LlmConfig {
+    let p = std.text.ascii_lower_str(provider.trim())
+    let c = if p == "anthropic" {
+        LlmConfig { provider: .Anthropic, base_url: "https://api.anthropic.com", model: "claude-haiku-5-5" }
+    } else if p == "deepseek" {
+        LlmConfig { provider: .OpenAi, base_url: "https://api.deepseek.com", model: "deepseek-chat" }
+    } else if p == "openai" {
+        LlmConfig { provider: .OpenAi, base_url: "https://api.openai.com/v1" }
+    } else if p == "ollama" {
+        LlmConfig { provider: .OpenAi, base_url: "http://localhost:11434/v1" }
+    } else { LlmConfig {} }
+    if !base_url.trim().is_empty() {
+        let b = base_url.trim()
+        while b.ends_with("/") { b = std.text.from_utf8_lossy(b[0..b.len() - 1]) }
+        c.base_url = b
+    }
+    if !model.trim().is_empty() { c.model = model.trim() }
+    c.api_key = key.trim()
+    c
+}
+
+@derive(std.Json)
+priv struct Message { role: str, content: str }
+
+@derive(std.Json)
+priv struct OpenAiRequest { model: str, messages: Vec<Message>, temperature: f64 = 0.2 }
+
+@derive(std.Json)
+priv struct OpenAiReply { choices: Vec<OpenAiChoice> = [] }
+
+@derive(std.Json)
+priv struct OpenAiChoice { message: OpenAiMessage = OpenAiMessage {} }
+
+@derive(std.Json)
+priv struct OpenAiMessage { content: str = "" }
+
+@derive(std.Json)
+priv struct AnthropicRequest { model: str, max_tokens: u64 = 4096, system: str, messages: Vec<Message>, temperature: f64 = 0.2 }
+
+@derive(std.Json)
+priv struct AnthropicReply { content: Vec<AnthropicBlock> = [] }
+
+@derive(std.Json)
+priv struct AnthropicBlock { r#type: str = "", text: str = "" }
+
+priv fn header(move r: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { LlmError } {
+    r.with_header(name, value) catch { _ => fail LlmError { detail: "invalid $name header" } }
+}
+
+/// Ask once; returns the model's text.
+pub fn llm_ask(c: LlmConfig, system: str, user: str) -> str needs { http.Client } fails { LlmError } {
+    if !llm_ready(c) { fail LlmError { detail: "no LLM configured (set LLM_PROVIDER and LLM_MODEL)" } }
+    let timeout = http.ClientTimeout { total_ms: c.timeout_ms, headers_ms: c.timeout_ms }
+    let anthropic = c.provider is .Anthropic
+    let url = if anthropic { "${c.base_url}/v1/messages" } else { "${c.base_url}/chat/completions" }
+    let req = http.ClientRequest.post(url).with_timeout(timeout).with_max_response_bytes(4_000_000)
+    if anthropic {
+        req = header(move req, "x-api-key", c.api_key)?
+        req = header(move req, "anthropic-version", "2023-06-01")?
+        req = req.with_json(AnthropicRequest { model: c.model.clone(), system: system.clone(), messages: [Message { role: "user", content: user.clone() }] })
+    } else {
+        if !c.api_key.is_empty() { req = header(move req, "Authorization", "Bearer ${c.api_key}")? }
+        req = req.with_json(OpenAiRequest { model: c.model.clone(), messages: [Message { role: "system", content: system.clone() }, Message { role: "user", content: user.clone() }] })
+    }
+    let resp = try { http.Client.execute(req)? } catch {
+        e => fail LlmError { detail: "request to ${c.base_url} failed: ${std.text.show(e)}" },
+    }
+    let body = std.text.from_utf8_lossy(resp.body)
+    if resp.status < 200 || resp.status > 299 {
+        fail LlmError { detail: "${c.base_url} answered HTTP ${resp.status}: ${shorten(body, 300)}" }
+    }
+    let text = if anthropic {
+        let r = std.json.decode<AnthropicReply>(body) catch { _ => fail LlmError { detail: "unexpected reply: ${shorten(body, 300)}" } }
+        let out = ""
+        for b in r.content { if b.r#type == "text" { out.push(b.text) } }
+        out
+    } else {
+        let r = std.json.decode<OpenAiReply>(body) catch { _ => fail LlmError { detail: "unexpected reply: ${shorten(body, 300)}" } }
+        if r.choices.is_empty() { fail LlmError { detail: "reply without choices: ${shorten(body, 300)}" } }
+        r.choices[0].message.content.clone()
+    }
+    text
+}
+
+/// The JSON object in a model's answer: drops `<think>` blocks and ``` fences, then takes the
+/// text from the first `{` to the last `}`.
+pub fn json_object_in(answer: str) -> str {
+    let t = answer.clone()
+    let think = (try t.find("</think>")).ok()
+    if think is .Some(at) { t = std.text.from_utf8_lossy(t[at + 8..t.len()]) }
+    let start = (try t.find("{")).ok() ?? return ""
+    let end: u64 = 0
+    for i in 0..t.len() { if t.byte(i) == '}' { end = i } }
+    if end < start { return "" }
+    std.text.from_utf8_lossy(t[start..end + 1])
+}

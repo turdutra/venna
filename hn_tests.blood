@@ -1,0 +1,21 @@
+namespace venna
+
+test "hn ids and hnrss counts" {
+    assert hn_story_id("https://news.ycombinator.com/item?id=51025680") == 51025680
+    assert hn_story_id("https://news.ycombinator.com/item?id=5&utm_source=x") == 5
+    assert hn_story_id("https://example.com/item?id=5") == 0
+    let s = "<p>Article URL: <a href=\"x\">x</a></p>\n<p>Points: 193</p>\n<p># Comments: 43</p>"
+    assert hnrss_counts(s) == (193i64, 43i64)
+    assert hnrss_counts("<p>plain</p>") == (-1i64, -1i64)
+}
+
+test "hn comment text and tree" {
+    let ps = hn_paragraphs("First &amp; foremost<p>Second <i>para</i> with <a href=\"https://x\">link</a><p><pre><code>code</code></pre>")
+    assert ps.len() == 3
+    assert ps[0] == "First & foremost"
+    assert ps[1] == "Second para with link"
+    let tree = std.json.decode<AlgoliaItem>(r#"{"id":1,"author":"a","text":null,"created_at_i":10,"points":5,"children":[
+        {"id":2,"author":"b","text":"hi<p>there","created_at_i":20,"children":[{"id":3,"author":null,"text":null,"children":[]},{"id":4,"author":"c","text":"x","children":[]}]}]}"#)?
+    assert tree.children.len() == 1
+    assert count_replies(tree.children[0]) == 1
+}

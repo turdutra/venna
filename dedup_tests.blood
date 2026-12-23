@@ -1,0 +1,80 @@
+namespace venna
+
+test "canonical links" {
+    assert canonical_link("https://www.BBC.co.uk/news/articles/x1?at_medium=RSS&at_campaign=rss") == "bbc.co.uk/news/articles/x1"
+    assert canonical_link("http://bbc.co.uk/news/articles/x1/") == "bbc.co.uk/news/articles/x1"
+    assert canonical_link("https://example.com/a?id=5&utm_source=x#comments") == "example.com/a?id=5"
+    assert canonical_link("https://news.ycombinator.com/item?id=51023871") == "news.ycombinator.com/item?id=51023871"
+    assert canonical_link("https://Example.com/Case/Path") == "example.com/Case/Path"
+    assert canonical_link("ftp://x/y") == ""
+    assert canonical_link("") == ""
+}
+
+test "title keys" {
+    assert title_key("Ukrainians shelter in Kyiv’s metro station!") == title_key("ukrainians shelter in kyiv’s METRO station")
+    assert title_key("Live updates") == ""
+    assert title_key("<b>Deadly Russian</b> strikes hit Ukraine") == "deadly russian strikes hit ukraine"
+}
+
+fn exercise_dedup(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let now: i64 = 1798039472
+    let a = add_feed(mut db, "https://a.test/feed", now)?
+    let b = add_feed(mut db, "https://b.test/feed", now)?
+    let c = add_feed(mut db, "https://c.test/feed", now)?
+    let _ = store_items(mut db, a, [
+        Item { guid: "a1", title: "Same link story", link: "https://www.news.test/story-1?utm_source=a", date: "2026-12-23T10:00:00Z" },
+        Item { guid: "a2", title: "Ukrainians shelter in Kyiv metro before ceasefire", link: "https://a.test/kyiv", date: "2026-12-23T09:00:00Z" },
+        Item { guid: "a3", title: "Only in feed A", link: "https://a.test/only", date: "2026-12-23T08:00:00Z" },
+    ], now)?
+    let _ = store_items(mut db, b, [
+        // Same article: tracking parameter and scheme differ.
+        Item { guid: "b1", title: "Same link story (B)", link: "http://news.test/story-1/?at_medium=RSS", date: "2026-12-23T10:05:00Z" },
+        // Same title, different link, a day later.
+        Item { guid: "b2", title: "Ukrainians shelter in Kyiv metro before ceasefire!", link: "https://b.test/k", date: "2026-12-24T09:00:00Z" },
+    ], now)?
+    // Combined view: 3 articles, not 5. Each feed's own view keeps its copies.
+    assert list_items(mut db, ItemQuery {})?.len() == 3
+    assert list_items(mut db, ItemQuery { feed: b })?.len() == 2
+    assert total_unread(mut db)? == 3
+    // A stream with only feed B still shows B's copies (their first copy is in A).
+    let sb = save_stream(mut db, "B only", "b-only", [b], "", "")?
+    assert list_items(mut db, ItemQuery { stream: sb })?.len() == 2
+    // Reading B's copy reads A's copy too.
+    let bs = list_items(mut db, ItemQuery { feed: b })?
+    for it in bs { assert set_read(mut db, it.id, true)? }
+    let unread_a = list_items(mut db, ItemQuery { feed: a, unread_only: true })?
+    assert unread_a.len() == 1
+    assert unread_a[0].title == "Only in feed A"
+    assert total_unread(mut db)? == 1
+    // A third copy arriving later inherits "read".
+    let _ = store_items(mut db, c, [Item { guid: "c1", title: "Same link story (C)", link: "https://news.test/story-1#top", date: "2026-12-23T11:00:00Z" }], now)?
+    assert list_items(mut db, ItemQuery { feed: c, unread_only: true })?.len() == 0
+    // Unread again from C: the whole group is unread, still one article in combined views.
+    let cs = list_items(mut db, ItemQuery { feed: c })?
+    assert set_read(mut db, cs[0].id, false)?
+    assert list_items(mut db, ItemQuery { feed: a, unread_only: true })?.len() == 2
+    assert list_items(mut db, ItemQuery { unread_only: true })?.len() == 2
+    // Marking exact ids (For you, Saved, a search) reads those and their copies only.
+    let c_id = cs[0].id
+    assert mark_ids_read(mut db, [c_id])? == 1
+    assert list_items(mut db, ItemQuery { feed: a, unread_only: true })?.len() == 1
+    assert set_read(mut db, c_id, false)?
+    // Mark all read in feed A marks the copies in B and C.
+    let _ = mark_all_read(mut db, 0, a, now)?
+    assert list_items(mut db, ItemQuery { feed: c, unread_only: true })?.len() == 0
+    assert total_unread(mut db)? == 0
+}
+
+test "cross-feed duplicates" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna_dedup")?
+        let outcome = try {
+            let db = open_store(std.path.join(dir.path(), "rss.db"))?
+            let r = try exercise_dedup(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        outcome?
+    }
+}

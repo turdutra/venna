@@ -1,0 +1,59 @@
+/// Cross-feed duplicates: the same article reached through two feeds. Items keep their own rows
+/// (each feed's own view shows everything); combined views collapse a group to its newest copy,
+/// and reading one copy reads them all.
+namespace venna
+
+/// Query parameters that only track where a click came from.
+priv fn tracking_param(name: str) -> bool {
+    let n = std.text.ascii_lower_str(name)
+    n.starts_with("utm_") || n.starts_with("at_") || n.starts_with("ns_") || n == "fbclid" || n == "gclid"
+        || n == "ref" || n == "ref_src" || n == "cmpid" || n == "source" || n == "src" || n == "rss" || n == "mc_cid" || n == "mc_eid"
+}
+
+/// A link reduced to what identifies the article: no scheme, no `www.`, lowercase host, no
+/// fragment, no tracking parameters, no trailing slash. "" when it is not an http(s) link.
+pub fn canonical_link(link: str) -> str {
+    let l = link.trim()
+    let rest = if std.text.eq_ignore_ascii_case(l[0..l.floor_char_boundary(std.num.min(8, l.len()))], "https://") { std.text.from_utf8_lossy(l[8..l.len()]) }
+        else if std.text.eq_ignore_ascii_case(l[0..l.floor_char_boundary(std.num.min(7, l.len()))], "http://") { std.text.from_utf8_lossy(l[7..l.len()]) }
+        else { return "" }
+    let hash = (try rest.find("#")).ok()
+    if hash is .Some(h) { rest = std.text.from_utf8_lossy(rest[0..h]) }
+    let q = (try rest.find("?")).ok()
+    let path = rest.clone()
+    let query = ""
+    if q is .Some(at) {
+        path = std.text.from_utf8_lossy(rest[0..at])
+        query = std.text.from_utf8_lossy(rest[at + 1..rest.len()])
+    }
+    let slash = (try path.find("/")).ok() ?? path.len()
+    let host = std.text.ascii_lower_str(std.text.from_utf8_lossy(path[0..slash]))
+    if host.starts_with("www.") { host = std.text.from_utf8_lossy(host[4..host.len()]) }
+    let p = std.text.from_utf8_lossy(path[slash..path.len()])
+    while p.ends_with("/") { p = std.text.from_utf8_lossy(p[0..p.len() - 1]) }
+    let kept: Vec<str> = []
+    for kv in query.split("&") {
+        if kv.is_empty() { continue }
+        let name = if (try kv.find("=")).ok() is .Some(e) { std.text.from_utf8_lossy(kv[0..e]) } else { kv.clone() }
+        if !tracking_param(name) { kept.push(kv.clone()) }
+    }
+    if kept.is_empty() { "$host$p" } else { "$host$p?${std.text.join(kept, "&")}" }
+}
+
+/// A title reduced for comparison: lowercase letters and digits, single spaces. Titles shorter
+/// than 20 such characters are too generic ("Live updates") and give "".
+pub fn title_key(title: str) -> str {
+    let t = plain_text(title)
+    // Bytes, not str: non-ASCII letters are copied byte by byte.
+    let out = std.bytes.Bytes.new()
+    let space = false
+    for i in 0..t.len() {
+        let b = std.text.ascii_lower(t.byte(i))
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b >= 0x80u8 {
+            if space && !out.is_empty() { out.push_byte(' ') }
+            out.push_byte(b)
+            space = false
+        } else { space = true }
+    }
+    if out.len() < 20 { "" } else { std.text.from_utf8_lossy(out.view_of()) }
+}

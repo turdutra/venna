@@ -1,0 +1,36 @@
+namespace venna
+
+fn export_rows() -> Vec<ItemRow> {
+    [
+        ItemRow { id: 7, feed_id: 1, feed_title: "A & B", title: "Fish <and> chips", link: "https://a.test/1?x=1&y=2", summary: "<p>hi</p>", published: 1798039472, read: false, starred: false, vote: 0, score: -1, image: "https://img.test/a.jpg?x=1&y=2", comments: "https://news.ycombinator.com/item?id=5" },
+        ItemRow { id: 3, feed_id: 2, feed_title: "C", title: "Second", link: "https://c.test/2", summary: "", published: 1797984000, read: true, starred: false, vote: 0, score: -1 },
+    ]
+}
+
+test "exported rss parses back with /open links" {
+    let doc = render_rss("My mix", "http://rss.lan/streams/my-mix.rss", "http://rss.lan", export_rows(), 1798039472, "s3cret")
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.kind == FeedKind.Rss
+    assert f.title == "My mix"
+    assert f.items.len() == 2
+    assert f.items[0].title == "Fish <and> chips"
+    assert f.items[0].link == "http://rss.lan/open/7?s=${open_sig("s3cret", 7)}"
+    assert f.items[0].guid == "venna-7"
+    assert f.items[0].summary == "<p>hi</p>"
+    assert f.items[0].image == "https://img.test/a.jpg?x=1&y=2"
+    assert f.items[0].comments == "https://news.ycombinator.com/item?id=5"
+    assert f.items[1].image == ""
+    assert parse_feed_date(f.items[1].date) == .Some(1797984000i64)
+}
+
+test "exported atom parses back" {
+    let doc = render_atom("My mix", "http://rss.lan/streams/my-mix.atom", "http://rss.lan", export_rows(), 1798039472, "s3cret")
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.kind == FeedKind.Atom
+    assert f.link == "http://rss.lan"
+    assert f.items[1].link == "http://rss.lan/open/3?s=${open_sig("s3cret", 3)}"
+    assert f.items[0].guid == "urn:venna:7"
+    assert f.items[0].date == "2026-12-23T15:24:32Z"
+    assert f.items[0].image == "https://img.test/a.jpg?x=1&y=2"
+    assert f.items[0].comments == "https://news.ycombinator.com/item?id=5"
+}

@@ -1,0 +1,84 @@
+namespace venna
+
+// Mutation fuzz of everything that reads feed, page or model text (from the 2026-12 review).
+// 20k rounds here; raise the count locally to search harder.
+
+priv fn next_rand(mut s: u64) -> u64 {
+    s = s ^ (s << 13); s = s ^ (s >> 7); s = s ^ (s << 17)
+    s
+}
+
+priv const SEEDS: [str; 9] = [
+    "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><rss version=\"2.0\" xmlns:media=\"m\"><channel><title>T é</title><link>http://x/</link><item><title>Hello wörld a &amp;amp; b &#233;</title><link>https://www.x.test/a?utm_source=1&amp;b=2#frag</link><guid>g</guid><pubDate>Wed, 23 Dec 2026 15:24:32 +0100</pubDate><description>&lt;img src=\"//a.test/ü.png\"&gt; Points: 12 # Comments: 9</description><media:content url=\"https://a/b.jpg\" medium=\"image\" width=\"300\"/><comments>https://news.ycombinator.com/item?id=123</comments></item></channel></rss>",
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"a\"><title>Atom</title><entry><title>Entry é one is long enough to have a key</title><id>x</id><link rel=\"alternate\" href=\"https://b.test/é/1\"/><link rel=\"replies\" href=\"https://b.test/c\"/><updated>2026-12-20T12:00:00+01:00</updated><content type=\"xhtml\"><div><p>one</p><p>two</p></div></content></entry></feed>",
+    "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/feed?é=1\"><link rel='alternate' type='application/atom+xml' href='../x.xml'></head>é</html>",
+    "2026-12-23 15:24:32+01:00",
+    "Wed, 23 Dec 26 15:24 EST",
+    "23 Dec 2026 15:24:32 -0330",
+    "2026-12-23T15:24:32.123Z",
+    "https://www.reddit.com/r/é/?utm_x=1&a=é#b",
+    "<think>é</think>```json\n{\"feeds\":[{\"name\":\"é\",\"url\":\"https://é.test\"}]}\n```",
+]
+priv const BITS: [str; 32] = ["é", "дек", "\u{FFFD}", "日", "😀", "<", ">", "\"", "'", "&#", "&#x10FFFF;", "&amp;", "]]>", "<![CDATA[", "<!--", "-->", "=", " ", "\n", "9223372036854775807", "-9223372036854775808", "18446744073709551615", "0", "+", "-", ":", "//", "?", "#", "&", "src=", "encoding="]
+
+priv fn mutate(seed: str, mut r: u64) -> Vec<u8> {
+    let b: Vec<u8> = std.bytes.of_str(seed)
+    let n = 1 + next_rand(mut r) % 5
+    for _ in 0..n {
+        let len = b.len()
+        let k = next_rand(mut r) % 5
+        let at = if len == 0 { 0u64 } else { next_rand(mut r) % len }
+        let out = std.bytes.Bytes.new()
+        if k == 0 {
+            // overwrite one byte
+            out.push_bytes(b.view_of()[0..at]); out.push_byte((next_rand(mut r) % 256).to_u8()); if at + 1 < len { out.push_bytes(b.view_of()[at + 1..len]) }
+        } else if k == 1 {
+            // delete a run
+            let e = std.num.min(len, at + 1 + next_rand(mut r) % 8)
+            out.push_bytes(b.view_of()[0..at]); out.push_bytes(b.view_of()[e..len])
+        } else if k == 2 && len > 0 {
+            // cut the tail
+            if next_rand(mut r) % 4 == 0 { out.push_bytes(b.view_of()[0..at]) } else { out.push_bytes(b.view_of()) }
+        } else {
+            out.push_bytes(b.view_of()[0..at]); out.push_str(BITS[next_rand(mut r) % 32]); out.push_bytes(b.view_of()[at..len])
+        }
+        b = std.bytes.Bytes.into_vec(move out)
+    }
+    b
+}
+
+priv fn row_of(it: Item, published: i64) -> ItemRow {
+    ItemRow { id: 1, feed_id: 1, feed_title: it.title.clone(), title: it.title.clone(), link: it.link.clone(), summary: it.summary.clone(), published, read: false, starred: false, vote: 0, score: 1, image: it.image.clone(), comments: it.comments.clone() }
+}
+
+test "fuzz feed-facing functions" {
+    let r = 88172645463325252u64
+    let sink: u64 = 0
+    for round in 0..20000 {
+        let seed = SEEDS[next_rand(mut r) % 9]
+        let doc = mutate(seed, mut r)
+        let s = std.text.from_utf8_lossy(doc)
+        if parse_feed_date(s) is .Some(_) { sink = sink + 1 }
+        sink = sink + declared_encoding(doc).len() + first_img(s).len() + plain_text(s).len() + title_key(s).len()
+        sink = sink + canonical_link(s).len() + url_origin(s).len() + resolve_url("https://a.test/é/x?y", s).len() + known_feed(s).len()
+        sink = sink + advertised_feeds(s, "https://a.test/b").len() + json_object_in(s).len() + clean_answer(s).len() + slugify(s).len() + shorten(s, 37).len()
+        let _ = hn_story_id(s)
+        let (p, q) = hnrss_counts(s)
+        if p == q { sink = sink + 1 }
+        if (try parse(doc)).ok() is .Some(f) {
+            for it in f.items {
+                let pub_at = parse_feed_date(it.date) ?? 1798043427
+                if pub_at > 1798043427 { pub_at = 1798043427 }
+                let row = row_of(it, pub_at)
+                let b = http.HtmlBuf.new()
+                push_item(mut b, row, 1798043427, "k")
+                let h = b.finish()
+                sink = sink + h.as_str().len()
+                sink = sink + render_rss("n", "u", "b", [row_of(it, pub_at)], 1798043427, "k").len() + render_atom("n", "u", "b", [row_of(it, pub_at)], 1798043427, "k").len()
+                sink = sink + item_line(row_of(it, pub_at)).len()
+            }
+        }
+        if (try parse_opml(doc)).ok() is .Some(es) { sink = sink + es.len() }
+    }
+    assert sink > 0
+}

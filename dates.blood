@@ -1,0 +1,116 @@
+/// Feed dates: RFC 822 (RSS), RFC 3339 (Atom) and bare dates, as unix seconds.
+namespace venna
+
+priv const MONTHS: [str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+/// North-American zone names that still appear in RSS dates, as offsets in minutes.
+priv fn zone_minutes(z: str) -> Option<i64> {
+    let u = std.text.ascii_upper_str(z)
+    if u == "GMT" || u == "UT" || u == "UTC" || u == "Z" { return .Some(0) }
+    if u == "EST" { return .Some(-300) }
+    if u == "EDT" { return .Some(-240) }
+    if u == "CST" { return .Some(-360) }
+    if u == "CDT" { return .Some(-300) }
+    if u == "MST" { return .Some(-420) }
+    if u == "MDT" { return .Some(-360) }
+    if u == "PST" { return .Some(-480) }
+    if u == "PDT" { return .Some(-420) }
+    if z.len() == 5 && (z.byte(0) == '+' || z.byte(0) == '-') {
+        for i in 1..5 { if z.byte(i) < '0' || z.byte(i) > '9' { return .None } }
+        let hh = std.num.parse_i64(z[1..3]) ?? return .None
+        let mm = std.num.parse_i64(z[3..5]) ?? return .None
+        let m = hh * 60 + mm
+        return .Some(if z.byte(0) == '-' { 0 - m } else { m })
+    }
+    .None
+}
+
+priv fn month_number(m: str) -> Option<u8> {
+    if m.len() < 3 || m.floor_char_boundary(3) != 3 { return .None }
+    for i in 0..12 {
+        if std.text.eq_ignore_ascii_case(m[0..3], MONTHS[i]) { return .Some((i + 1).to_u8()) }
+    }
+    .None
+}
+
+/// Unix seconds for a civil date and time in UTC.
+pub fn unix_seconds(year: i64, month: u8, day: u8, hour: i64, minute: i64, second: i64) -> Option<i64> {
+    if year < 1970 || year > 9999 || hour < 0 || hour > 24 || minute < 0 || minute > 59 || second < 0 || second > 60 { return .None }
+    let mo = std.time.Month.check(month) ?? return .None
+    let da = std.time.Day.check(day) ?? return .None
+    let d = (try std.time.date(year.to_i32(), mo, da)).ok() ?? return .None
+    .Some(std.time.days_from_civil(d) * 86400 + hour * 3600 + minute * 60 + second)
+}
+
+/// `Wed, 23 Dec 2026 15:24:32 +0000`; also without weekday or seconds, and with 2-digit years.
+pub fn parse_rfc822(s: str) -> Option<i64> {
+    let parts: Vec<str> = [p.trim() for p in s.trim().split(" ") if !p.trim().is_empty()]
+    // Drop "Wed," when present.
+    let at: u64 = if parts.len() > 0 && parts[0].ends_with(",") { 1 } else { 0 }
+    if parts.len() < at + 4 { return .None }
+    let day = std.num.parse_u64(parts[at]) ?? return .None
+    let month = month_number(parts[at + 1]) ?? return .None
+    let year = std.num.parse_i64(parts[at + 2]) ?? return .None
+    if year < 100 { year = if year < 70 { year + 2000 } else { year + 1900 } }
+    let hms: Vec<str> = parts[at + 3].split(":")
+    if hms.len() < 2 { return .None }
+    let h = std.num.parse_i64(hms[0]) ?? return .None
+    let mi = std.num.parse_i64(hms[1]) ?? return .None
+    let sec = if hms.len() > 2 { std.num.parse_i64(hms[2]) ?? 0 } else { 0 }
+    let off = if parts.len() > at + 4 { zone_minutes(parts[at + 4]) ?? 0 } else { 0 }
+    if day < 1 || day > 31 { return .None }
+    let t = unix_seconds(year, month, day.to_u8(), h, mi, sec) ?? return .None
+    .Some(t - off * 60)
+}
+
+/// Unix seconds for any date format feeds use, or `.None`.
+pub fn parse_feed_date(s: str) -> Option<i64> {
+    let t = s.trim()
+    if t.is_empty() { return .None }
+    let ts = (try std.time.parse_rfc3339(t)).ok()
+    if ts is .Some(v) { return if v.ns < 0 { .None } else { .Some(v.ns / 1_000_000_000) } }
+    if t.len() == 10 {
+        let d = (try std.time.parse_date(t)).ok()
+        if d is .Some(v) { let t0 = std.time.days_from_civil(v) * 86400; return if t0 < 0 { .None } else { .Some(t0) } }
+    }
+    // RFC 3339 with a space instead of `T` (seen in some WordPress feeds).
+    if t.len() >= 19 && t.byte(10) == ' ' && t.byte(4) == '-' {
+        let fixed = "${t[0..10]}T${t[11..t.len()]}"
+        let z = if fixed.len() == 19 { "${fixed}Z" } else { fixed }
+        let ts2 = (try std.time.parse_rfc3339(z)).ok()
+        if ts2 is .Some(v) { return .Some(v.ns / 1_000_000_000) }
+    }
+    parse_rfc822(t)
+}
+
+priv fn pad2(mut out: str, n: i64) {
+    if n < 10 { out.push("0") }
+    std.text.push_i64(mut out, n)
+}
+
+/// `Wed, 23 Dec 2026 15:24:32 +0000`, the RSS 2.0 date form.
+/// Seconds kept between 1970 and 2262 (the end of nanosecond timestamps), so formatting never overflows.
+priv fn safe_secs(secs: i64) -> i64 { std.num.clamp(secs, 0, 9_223_372_035) }
+
+pub fn format_rfc822(secs: i64) -> str {
+    let dt = std.time.utc(std.time.Timestamp { ns: safe_secs(secs) * 1_000_000_000 })
+    let out = ""
+    out.push(std.time.weekday_short(std.time.weekday(dt.date)))
+    out.push(", ")
+    pad2(mut out, dt.date.day.to_i64())
+    out.push(" ${std.time.month_short(dt.date.month)} ")
+    std.text.push_i64(mut out, dt.date.year.to_i64())
+    out.push(" ")
+    pad2(mut out, dt.time.hour.to_i64())
+    out.push(":")
+    pad2(mut out, dt.time.minute.to_i64())
+    out.push(":")
+    pad2(mut out, dt.time.second.to_i64())
+    out.push(" +0000")
+    out
+}
+
+/// `2026-12-23T15:24:32Z`, the Atom date form.
+pub fn format_iso(secs: i64) -> str {
+    std.time.format_rfc3339(std.time.Timestamp { ns: safe_secs(secs) * 1_000_000_000 })
+}

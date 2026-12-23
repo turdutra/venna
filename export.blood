@@ -1,0 +1,101 @@
+/// Streams served as feeds. Item links go through `/open/<id>`, which marks the item read and
+/// redirects to the article, so opening an item from any reader syncs its state here.
+namespace venna
+
+priv fn esc(mut out: std.bytes.Bytes, s: str) { xml.escape_text(mut out, s) }
+
+priv fn esc_attr(mut out: std.bytes.Bytes, s: str) { xml.escape_attr(mut out, s) }
+
+/// The link a served feed gives for an item.
+pub fn open_link(base: str, id: i64, secret: str) -> str { "$base/open/$id?s=${open_sig(secret, id)}" }
+
+priv fn rss_item(mut out: std.bytes.Bytes, base: str, it: ItemRow, secret: str) {
+    out.push_str("<item><title>")
+    esc(mut out, it.title)
+    out.push_str("</title><link>")
+    esc(mut out, open_link(base, it.id, secret))
+    out.push_str("</link><guid isPermaLink=\"false\">venna-")
+    out.push_i64(it.id)
+    out.push_str("</guid><pubDate>${format_rfc822(it.published)}</pubDate><source url=\"")
+    esc_attr(mut out, it.link)
+    out.push_str("\">")
+    esc(mut out, it.feed_title)
+    out.push_str("</source>")
+    if !it.comments.is_empty() {
+        out.push_str("<comments>")
+        esc(mut out, it.comments)
+        out.push_str("</comments>")
+    }
+    if !it.image.is_empty() {
+        out.push_str("<media:thumbnail url=\"")
+        esc_attr(mut out, it.image)
+        out.push_str("\"/>")
+    }
+    if !it.summary.is_empty() {
+        out.push_str("<description>")
+        esc(mut out, it.summary)
+        out.push_str("</description>")
+    }
+    out.push_str("</item>\n")
+}
+
+/// RSS 2.0 for a stream; `self_url` is where this document is served.
+pub fn render_rss(name: str, self_url: str, base: str, items: Vec<ItemRow>, now: i64, secret: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:media=\"http://search.yahoo.com/mrss/\"><channel>\n<title>")
+    esc(mut out, name)
+    out.push_str("</title><link>")
+    esc(mut out, base)
+    out.push_str("</link><atom:link rel=\"self\" type=\"application/rss+xml\" href=\"")
+    esc_attr(mut out, self_url)
+    out.push_str("\"/><description>")
+    esc(mut out, "$name, combined by Venna")
+    out.push_str("</description><generator>Venna</generator><lastBuildDate>${format_rfc822(now)}</lastBuildDate>\n")
+    for it in items { rss_item(mut out, base, it, secret) }
+    out.push_str("</channel></rss>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Atom 1.0 for a stream.
+pub fn render_atom(name: str, self_url: str, base: str, items: Vec<ItemRow>, now: i64, secret: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:media=\"http://search.yahoo.com/mrss/\">\n<title>")
+    esc(mut out, name)
+    out.push_str("</title><id>")
+    esc(mut out, self_url)
+    out.push_str("</id><link rel=\"self\" href=\"")
+    esc_attr(mut out, self_url)
+    out.push_str("\"/><link href=\"")
+    esc_attr(mut out, base)
+    out.push_str("\"/><updated>${format_iso(if items.is_empty() { now } else { items[0].published })}</updated><generator>Venna</generator>\n")
+    for it in items {
+        out.push_str("<entry><title>")
+        esc(mut out, it.title)
+        out.push_str("</title><id>urn:venna:")
+        out.push_i64(it.id)
+        out.push_str("</id><link href=\"")
+        esc_attr(mut out, open_link(base, it.id, secret))
+        out.push_str("\"/>")
+        if !it.comments.is_empty() {
+            out.push_str("<link rel=\"replies\" type=\"text/html\" href=\"")
+            esc_attr(mut out, it.comments)
+            out.push_str("\"/>")
+        }
+        if !it.image.is_empty() {
+            out.push_str("<media:thumbnail url=\"")
+            esc_attr(mut out, it.image)
+            out.push_str("\"/>")
+        }
+        out.push_str("<updated>${format_iso(it.published)}</updated><author><name>")
+        esc(mut out, it.feed_title)
+        out.push_str("</name></author>")
+        if !it.summary.is_empty() {
+            out.push_str("<summary type=\"html\">")
+            esc(mut out, it.summary)
+            out.push_str("</summary>")
+        }
+        out.push_str("</entry>\n")
+    }
+    out.push_str("</feed>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}

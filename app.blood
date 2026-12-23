@@ -1,0 +1,746 @@
+/// The web app: settings, background polling and the HTTP API.
+namespace venna
+
+pub struct Settings {
+    /// Where rss.db lives.
+    pub data_dir: str = "/data"
+    /// How the app is reached from other devices, e.g. `http://192.168.1.10:8080`; used in served feeds.
+    pub public_url: str = ""
+    /// Bearer token for /api and /mcp; empty leaves them open.
+    pub token: str = ""
+    pub poll_minutes: u64 = 30
+    /// Read items older than this are deleted.
+    pub keep_days: u64 = 60
+    /// Unread items are kept this long (starred and voted ones forever).
+    pub keep_unread_days: u64 = 30
+    pub max_items_per_feed: u64 = 1000
+    pub scoring: ScoringConfig = ScoringConfig {}
+    /// Signs /open links; loaded from the database at startup.
+    pub open_secret: str = ""
+}
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let v = std.sys.Env.var(name) ?? ""
+    if v.trim().is_empty() { fallback.clone() } else { v.trim() }
+}
+
+pub fn settings() -> Settings needs { std.sys.Env } {
+    let public = env_or("PUBLIC_URL", "http://localhost:${port()}")
+    while public.ends_with("/") { public = std.text.from_utf8_lossy(public[0..public.len() - 1]) }
+    Settings {
+        data_dir: env_or("DATA_DIR", "/data"),
+        public_url: public,
+        token: env_or("API_TOKEN", ""),
+        poll_minutes: std.num.max(std.num.parse_u64(env_or("POLL_MINUTES", "30")) ?? 30, 5),
+        keep_days: std.num.parse_u64(env_or("KEEP_DAYS", "60")) ?? 60,
+        keep_unread_days: std.num.parse_u64(env_or("KEEP_UNREAD_DAYS", "30")) ?? 30,
+        max_items_per_feed: std.num.parse_u64(env_or("MAX_ITEMS_PER_FEED", "1000")) ?? 1000,
+        scoring: scoring_settings(),
+    }
+}
+
+/// SCORER=decisions|chat|off (default: decisions when DECISIONS_API_KEY or OPENROUTER_API_KEY is set,
+/// else chat when LLM_PROVIDER is set). DECISIONS_URL, DECISIONS_MODEL; LLM_PROVIDER, LLM_BASE_URL,
+/// LLM_MODEL, LLM_API_KEY; SCORE_MIN_VOTES, SCORE_DAILY_REQUESTS, SCORE_BATCH, FOR_YOU_MIN.
+pub fn scoring_settings() -> ScoringConfig needs { std.sys.Env } {
+    let key = env_or("DECISIONS_API_KEY", env_or("OPENROUTER_API_KEY", ""))
+    let url = env_or("DECISIONS_URL", "https://openrouter.ai/api/v1")
+    let chat = llm_config(env_or("LLM_PROVIDER", ""), env_or("LLM_BASE_URL", ""), env_or("LLM_MODEL", ""), env_or("LLM_API_KEY", ""))
+    let wanted = std.text.ascii_lower_str(env_or("SCORER", ""))
+    let kind = if wanted == "off" { ScorerKind.Off }
+        // A local decision server needs no key, so an explicit DECISIONS_URL also enables it.
+        else if wanted == "decisions" || (wanted.is_empty() && (!key.is_empty() || url.ends_with("/systemone"))) { ScorerKind.Decisions }
+        else if wanted == "chat" || (wanted.is_empty() && llm_ready(chat)) { ScorerKind.Chat }
+        else { ScorerKind.Off }
+    ScoringConfig {
+        kind,
+        decisions_url: url,
+        decisions_model: env_or("DECISIONS_MODEL", "typesafe/jev-1.16"),
+        decisions_key: key,
+        chat,
+        min_votes: std.num.parse_i64(env_or("SCORE_MIN_VOTES", "10")) ?? 10,
+        daily_requests: std.num.parse_i64(env_or("SCORE_DAILY_REQUESTS", "200")) ?? 200,
+        batch: std.num.clamp(std.num.parse_u64(env_or("SCORE_BATCH", "20")) ?? 20, 1, 50),
+        for_you_min: std.num.clamp(std.num.parse_i64(env_or("FOR_YOU_MIN", "60")) ?? 60, 0, 100),
+    }
+}
+
+pub fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+// ---- polling ----
+
+@derive(Eq, Show, std.Json)
+pub struct PollResult {
+    pub feed_id: i64
+    pub new_items: u64
+    pub error: str
+}
+
+/// Fetch and store one feed. The lock is not held while downloading.
+pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> PollResult needs { DiscoverNeeds } {
+    let v = Shared.with_mutex(db) { mut d => feed_validators(mut d, id) ?? Validators {} }
+    // .Ok(None): unchanged since the last download (304).
+    let wait: i64 = 0
+    let parsed: Result<Option<(Feed, str, str)>, str> = try {
+        let got = fetch_feed(url, v)?
+        if got.not_modified { .Ok(.None) }
+        else {
+            let Fetched { body, etag, last_modified, .. } = move got
+            .Ok(.Some((parse(body)?, etag, last_modified)))
+        }
+    } catch {
+        FetchFailed { detail, retry_after } => {
+            wait = retry_after
+            .Err(detail)
+        },
+        ParseError { detail } => .Err(detail),
+    }
+    let now = now_s()
+    Shared.with_mutex(db) { mut d =>
+        let outcome = try {
+            set_retry_at(mut d, id, if wait > 0 { now + wait } else { 0 })?
+            match move parsed {
+                .Ok(.None) => {
+                    record_not_modified(mut d, id, now)?
+                    PollResult { feed_id: id, new_items: 0, error: "" }
+                },
+                .Ok(.Some((feed, etag, last_modified))) => {
+                    let n = store_items(mut d, id, feed.items, now)?
+                    record_fetch(mut d, id, plain_text(feed.title), feed.link, "", now)?
+                    record_validators(mut d, id, etag, last_modified, now)?
+                    PollResult { feed_id: id, new_items: n, error: "" }
+                },
+                .Err(why) => {
+                    record_fetch(mut d, id, "", "", why, now)?
+                    PollResult { feed_id: id, new_items: 0, error: why }
+                },
+            }
+        } catch { StoreError { detail } => PollResult { feed_id: id, new_items: 0, error: "database: $detail" } }
+        outcome
+    }
+}
+
+priv fn poll_lane(db: Shared<Mutex<bsqlite.Database>>, feeds: Vec<FeedRow>, next: std.sync.Atomic<u64>) -> Vec<PollResult> needs { DiscoverNeeds } {
+    let out: Vec<PollResult> = []
+    loop {
+        let i = next.fetch_add(1, std.sync.Ordering.Relaxed)
+        if i >= feeds.len() { break }
+        out.push(poll_feed(db, feeds[i].id, feeds[i].url))
+    }
+    out
+}
+
+/// Poll every feed once, then apply the retention rules.
+pub fn poll_all(db: Shared<Mutex<bsqlite.Database>>, s: Settings) -> Vec<PollResult> needs { DiscoverNeeds, std.tasks.Tasks } {
+    // Feeds whose server asked us to wait (Retry-After) sit this round out.
+    let now0 = now_s()
+    let all_feeds = Shared.with_mutex(db) { mut d => list_feeds(mut d) ?? [] }
+    let feeds: Vec<FeedRow> = []
+    for f in move all_feeds { if f.retry_at <= now0 { feeds.push(f) } }
+    // Six lanes take the next feed in turn: a dead server delays its own lane, not the round.
+    let next = std.sync.Atomic.new<u64>(0)
+    let out: Vec<PollResult> = scope {
+        let a = fork { poll_lane(db, feeds, next) }
+        let b = fork { poll_lane(db, feeds, next) }
+        let c = fork { poll_lane(db, feeds, next) }
+        let d = fork { poll_lane(db, feeds, next) }
+        let e = fork { poll_lane(db, feeds, next) }
+        let all_results = poll_lane(db, feeds, next)
+        all_results.append_move(std.tasks.Task.join_ok(move a))
+        all_results.append_move(std.tasks.Task.join_ok(move b))
+        all_results.append_move(std.tasks.Task.join_ok(move c))
+        all_results.append_move(std.tasks.Task.join_ok(move d))
+        all_results.append_move(std.tasks.Task.join_ok(move e))
+        all_results
+    }
+    let now = now_s()
+    let r = Retention {
+        read_before: now - (s.keep_days * 86400).to_i64(),
+        unread_before: now - (s.keep_unread_days * 86400).to_i64(),
+        max_per_feed: s.max_items_per_feed.to_i64(),
+        // Two days of grace, so a feed that failed a few polls does not lose its listed items.
+        seen_since: now - 2 * 86400,
+    }
+    let _ = Shared.with_mutex(db) { mut d => prune(mut d, r) ?? 0 }
+    out
+}
+
+priv fn poll_forever(db: Shared<Mutex<bsqlite.Database>>, s: Settings) needs { DiscoverNeeds, std.sys.Stdio, std.tasks.Tasks } {
+    // Let the server come up first.
+    std.time.sleep(std.time.seconds(5))
+    while true {
+        // A manual "Refresh feeds" may be running: then skip this round rather than poll twice.
+        let now = now_s()
+        let free = Shared.with_mutex(db) { mut d => claim_job(mut d, "poll_since", now) ?? false }
+        if !free {
+            std.time.sleep(std.time.seconds(60))
+            continue
+        }
+        let results = poll_all(db, s)
+        Shared.with_mutex(db) { mut d => let _ = try meta_set(mut d, "poll_since", "0") }
+        let new_items: u64 = 0
+        let failed: u64 = 0
+        for r in results {
+            new_items = new_items + r.new_items
+            if !r.error.is_empty() { failed = failed + 1 }
+        }
+        std.sys.Stdio.eprintln("poll: ${results.len()} feeds, $new_items new items, $failed failed")
+        if !(s.scoring.kind is .Off) {
+            let scored = (try score_round(db, s.scoring, now_s())).ok() ?? 0
+            let why = Shared.with_mutex(db) { mut d => meta_get(mut d, "scoring_error") ?? "" }
+            if scored >= 0 { std.sys.Stdio.eprintln(if why.is_empty() { "scoring: $scored items scored" } else { "scoring: $scored items scored, stopped: $why" }) }
+        }
+        std.time.sleep(std.time.seconds((s.poll_minutes * 60).to_i64()))
+    }
+}
+
+// ---- HTTP API ----
+
+priv const HEALTH: u32 = 1
+priv const FEEDS: u32 = 2
+priv const ADD_FEED: u32 = 3
+priv const DELETE_FEED: u32 = 4
+priv const REFRESH_FEED: u32 = 5
+priv const ITEMS: u32 = 6
+priv const SET_READ: u32 = 7
+priv const SET_STAR: u32 = 8
+priv const READ_ALL: u32 = 9
+priv const STREAMS: u32 = 10
+priv const SAVE_STREAM: u32 = 11
+priv const DELETE_STREAM: u32 = 12
+priv const SERVE_STREAM: u32 = 13
+priv const OPEN: u32 = 14
+priv const POLL: u32 = 15
+priv const VOTE: u32 = 16
+priv const WIDGET: u32 = 17
+priv const UI_HOME: u32 = 20
+priv const UI_FEEDS: u32 = 21
+priv const UI_STREAMS: u32 = 22
+priv const UI_TASTE: u32 = 25
+priv const PROFILE: u32 = 40
+priv const SAVE_PROFILE: u32 = 41
+priv const GEN_PROFILE: u32 = 42
+priv const HN_COMMENTS: u32 = 43
+priv const DISCOVER: u32 = 44
+priv const OPML_EXPORT: u32 = 45
+priv const OPML_IMPORT: u32 = 46
+priv const SUGGEST: u32 = 47
+priv const UI_BROWSE: u32 = 26
+priv const LOGOUT: u32 = 27
+priv const APP_CSS: u32 = 33
+priv const APP_JS: u32 = 34
+priv const LOGIN_PAGE: u32 = 23
+priv const LOGIN: u32 = 24
+priv const APP_MANIFEST: u32 = 30
+priv const APP_SW: u32 = 31
+priv const APP_ICON: u32 = 32
+priv const SCORING: u32 = 18
+priv const SCORE_NOW: u32 = 19
+
+pub fn routes() -> Vec<Route> {
+    [
+        Route { method: .Get, path: "/health", id: HEALTH, inline_json: "{\"ok\":true}" },
+        Route { method: .Get, path: "/api/feeds", id: FEEDS },
+        Route { method: .Post, path: "/api/feeds", id: ADD_FEED },
+        Route { method: .Delete, path: "/api/feeds/{id}", id: DELETE_FEED },
+        Route { method: .Post, path: "/api/feeds/{id}/refresh", id: REFRESH_FEED },
+        Route { method: .Get, path: "/api/items", id: ITEMS },
+        Route { method: .Post, path: "/api/items/{id}/read", id: SET_READ },
+        Route { method: .Post, path: "/api/items/{id}/star", id: SET_STAR },
+        Route { method: .Post, path: "/api/items/{id}/vote", id: VOTE },
+        Route { method: .Get, path: "/api/widget", id: WIDGET },
+        Route { method: .Get, path: "/", id: UI_HOME },
+        Route { method: .Get, path: "/feeds", id: UI_FEEDS },
+        Route { method: .Get, path: "/streams", id: UI_STREAMS },
+        Route { method: .Get, path: "/taste", id: UI_TASTE },
+        Route { method: .Get, path: "/api/profile", id: PROFILE },
+        Route { method: .Put, path: "/api/profile", id: SAVE_PROFILE },
+        Route { method: .Post, path: "/api/profile/generate", id: GEN_PROFILE },
+        Route { method: .Get, path: "/api/items/{id}/comments", id: HN_COMMENTS },
+        Route { method: .Post, path: "/api/discover", id: DISCOVER },
+        Route { method: .Get, path: "/api/opml", id: OPML_EXPORT },
+        Route { method: .Post, path: "/api/opml", id: OPML_IMPORT },
+        Route { method: .Post, path: "/api/suggest", id: SUGGEST },
+        Route { method: .Get, path: "/browse", id: UI_BROWSE },
+        Route { method: .Post, path: "/logout", id: LOGOUT },
+        Route { method: .Get, path: "/app.css", id: APP_CSS },
+        Route { method: .Get, path: "/app.js", id: APP_JS },
+        Route { method: .Get, path: "/login", id: LOGIN_PAGE },
+        Route { method: .Post, path: "/login", id: LOGIN },
+        Route { method: .Get, path: "/manifest.webmanifest", id: APP_MANIFEST },
+        Route { method: .Get, path: "/sw.js", id: APP_SW },
+        Route { method: .Get, path: "/icons/{file}", id: APP_ICON },
+        Route { method: .Post, path: "/api/read-all", id: READ_ALL },
+        Route { method: .Get, path: "/api/streams", id: STREAMS },
+        Route { method: .Post, path: "/api/streams", id: SAVE_STREAM },
+        Route { method: .Delete, path: "/api/streams/{id}", id: DELETE_STREAM },
+        Route { method: .Post, path: "/api/poll", id: POLL },
+        Route { method: .Get, path: "/api/scoring", id: SCORING },
+        Route { method: .Post, path: "/api/scoring/run", id: SCORE_NOW },
+        Route { method: .Get, path: "/streams/{file}", id: SERVE_STREAM },
+        Route { method: .Get, path: "/open/{id}", id: OPEN },
+    ]
+}
+
+@derive(Eq, Show)
+pub struct Problem { pub status: u16, pub message: str }
+
+@derive(std.Json)
+priv struct Health { ok: bool }
+
+@derive(std.Json)
+priv struct NewFeed { url: str }
+
+@derive(std.Json)
+priv struct Flag { value: bool = true }
+
+@derive(std.Json)
+priv struct Vote { value: i64 = 0 }
+
+@derive(std.Json)
+priv struct NewProfile { text: str = "" }
+
+@derive(std.Json)
+priv struct Draft { text: str }
+
+@derive(std.Json)
+priv struct Wish { wish: str = "" }
+
+@derive(std.Json)
+priv struct ReadAll { stream: i64 = 0, feed: i64 = 0, before: i64 = 0, ids: Vec<i64> = [] }
+
+@derive(std.Json)
+priv struct NewStream { name: str, feed_ids: Vec<i64> = [], include: str = "", exclude: str = "" }
+
+@derive(std.Json)
+priv struct Count { count: i64 }
+
+@derive(std.Json)
+priv struct Created { id: i64, slug: str = "", poll: Option<PollResult> = .None }
+
+priv fn id_param(req: http.Request) -> i64 fails { Problem, StoreError } {
+    let raw = param(req, 0)
+    std.num.parse_i64(raw) catch { _ => fail Problem { status: 400, message: "bad id '$raw'" } }
+}
+
+priv fn body<T: std.Json>(req: http.Request) -> T fails { Problem, StoreError } {
+    let text = std.text.from_utf8_lossy(req.body_bytes())
+    if text.trim().is_empty() { text = "{}" }
+    std.json.decode<T>(text) catch { e => fail Problem { status: 400, message: "bad JSON body: ${std.text.show(e)}" } }
+}
+
+priv fn flag(q: Option<str>) -> bool { if q is .Some(v) { v == "1" || v == "true" } else { false } }
+
+/// Deepest page a list can ask for: keeps offset arithmetic far from overflow.
+priv const MAX_OFFSET: u64 = 1_000_000
+
+/// An id from the query string; anything unparsable or negative is 0 ("any").
+priv fn id_query(q: Option<str>) -> i64 {
+    let v = if q is .Some(s) { std.num.parse_i64(s) ?? 0 } else { 0 }
+    if v < 0 { 0 } else { v }
+}
+
+priv fn num(q: Option<str>, fallback: u64) -> u64 {
+    if q is .Some(v) { std.num.parse_u64(v) ?? fallback } else { fallback }
+}
+
+/// Answer one API request.
+priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: http.Request) -> http.Response
+    needs { DiscoverNeeds, std.tasks.Tasks } fails { Problem, StoreError }
+{
+    if route == FEEDS {
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => list_feeds(mut d)? })
+    }
+    if route == ADD_FEED {
+        let nf: NewFeed = body(req)?
+        let url = nf.url.trim()
+        if !is_url(url) { fail Problem { status: 422, message: "url must start with http:// or https://" } }
+        let now = now_s()
+        let id = Shared.with_mutex(db) { mut d => add_feed(mut d, url, now)? }
+        let first = poll_feed(db, id, url)
+        return http.Response.json(201, Created { id, poll: .Some(first) })
+    }
+    if route == DELETE_FEED {
+        let id = id_param(req)?
+        Shared.with_mutex(db) { mut d => remove_feed(mut d, id)? }
+        return http.Response.no_content()
+    }
+    if route == REFRESH_FEED {
+        let id = id_param(req)?
+        let f = Shared.with_mutex(db) { mut d => get_feed(mut d, id)? }
+        let .Some(feed) = f else { fail Problem { status: 404, message: "no feed $id" } }
+        return http.Response.json(200, poll_feed(db, feed.id, feed.url))
+    }
+    if route == DISCOVER {
+        let nf: NewFeed = body(req)?
+        return http.Response.json(200, discover(nf.url))
+    }
+    if route == OPML_EXPORT {
+        let now = now_s()
+        let doc = Shared.with_mutex(db) { mut d => render_opml(list_feeds(mut d)?, list_streams(mut d)?, now) }
+        return http.Response.text(200, doc).with_content_type("text/x-opml; charset=utf-8").with_header("Content-Disposition", "attachment; filename=\"venna-subscriptions.opml\"")
+    }
+    if route == OPML_IMPORT {
+        let now = now_s()
+        let r = try { Shared.with_mutex(db) { mut d => import_opml(mut d, req.body_bytes(), now)? } } catch {
+            ParseError { detail } => fail Problem { status: 422, message: detail },
+            _ => ?,
+        }
+        return http.Response.json(200, r)
+    }
+    if route == SUGGEST {
+        let w: Wish = body(req)?
+        let found = try { suggest_feeds(db, s.scoring, w.wish)? } catch {
+            ScoreError { detail } => fail Problem { status: 502, message: detail },
+            _ => ?,
+        }
+        return http.Response.json(200, found)
+    }
+    if route == HN_COMMENTS {
+        let id = id_param(req)?
+        let (comments, link) = Shared.with_mutex(db) { mut d => item_links(mut d, id)? }
+        let story = std.num.max(hn_story_id(comments), hn_story_id(link))
+        if story == 0 { fail Problem { status: 404, message: "item $id has no Hacker News discussion" } }
+        let now = now_s()
+        let cached = Shared.with_mutex(db) { mut d => hn_cache_get(mut d, story, now)? }
+        if cached is .Some(json) { return http.Response.text(200, json).with_content_type("application/json") }
+        // Fetched without holding the database lock.
+        let thread = try { hn_thread(story, 8, now)? } catch { HnError { detail } => fail Problem { status: 502, message: detail } }
+        let json = std.json.encode(thread)
+        Shared.with_mutex(db) { mut d => hn_cache_put(mut d, story, json, now)? }
+        return http.Response.text(200, json).with_content_type("application/json")
+    }
+    if route == PROFILE {
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => load_profile(mut d)? })
+    }
+    if route == SAVE_PROFILE {
+        let np: NewProfile = body(req)?
+        let now = now_s()
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, np.text, "you", now)? })
+    }
+    if route == GEN_PROFILE {
+        let text = try { write_profile(db, s.scoring)? } catch {
+            ScoreError { detail } => fail Problem { status: 502, message: detail },
+            _ => ?,
+        }
+        if flag(query(req, "save")) {
+            let now = now_s()
+            let by = "llm:${s.scoring.chat.model}"
+            return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, text, by, now)? })
+        }
+        return http.Response.json(200, Draft { text })
+    }
+    if route == SCORING {
+        let now = now_s()
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => scoring_status(mut d, s.scoring, now)? })
+    }
+    if route == SCORE_NOW {
+        let reset = flag(query(req, "reset"))
+        if reset { let _ = Shared.with_mutex(db) { mut d => clear_scores(mut d)? } }
+        if score_round(db, s.scoring, now_s())? < 0 { fail Problem { status: 409, message: "a scoring round is already running" } }
+        let now = now_s()
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => scoring_status(mut d, s.scoring, now)? })
+    }
+    if route == POLL {
+        let now = now_s()
+        let free = Shared.with_mutex(db) { mut d => claim_job(mut d, "poll_since", now)? }
+        if !free { fail Problem { status: 409, message: "a poll round is already running" } }
+        let results = poll_all(db, s)
+        Shared.with_mutex(db) { mut d => meta_set(mut d, "poll_since", "0")? }
+        return http.Response.json(200, results)
+    }
+    if route == ITEMS {
+        let q = ItemQuery {
+            stream: id_query(query(req, "stream")),
+            feed: id_query(query(req, "feed")),
+            unread_only: flag(query(req, "unread")),
+            starred_only: flag(query(req, "starred")),
+            vote: std.num.parse_i64(query(req, "vote") ?? "0") ?? 0,
+            min_score: if flag(query(req, "foryou")) { s.scoring.for_you_min } else { std.num.parse_i64(query(req, "min_score") ?? "-1") ?? -1 },
+            search: query(req, "q") ?? "",
+            limit: std.num.min(num(query(req, "limit"), 50), 500),
+            offset: std.num.min(num(query(req, "offset"), 0), MAX_OFFSET),
+            now: now_s(),
+        }
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => list_items(mut d, q)? })
+    }
+    if route == SET_READ || route == SET_STAR {
+        let id = id_param(req)?
+        let v: Flag = body(req)?
+        let found = Shared.with_mutex(db) { mut d => if route == SET_READ { set_read(mut d, id, v.value)? } else { set_starred(mut d, id, v.value)? } }
+        if !found { fail Problem { status: 404, message: "no item $id" } }
+        return http.Response.no_content()
+    }
+    if route == WIDGET {
+        let tabs = query(req, "tabs") ?? "streams"
+        let limit = std.num.min(std.num.max(num(query(req, "limit"), 15), 1), 100)
+        let unread = query(req, "unread") ?? "1"
+        let only_unread = unread == "1" || unread == "true"
+        let now = now_s()
+        let fy = if s.scoring.kind is .Off { -1 } else { s.scoring.for_you_min }
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => widget_data(mut d, s.public_url, tabs, limit, only_unread, fy, now, s.open_secret)? })
+    }
+    if route == VOTE {
+        let id = id_param(req)?
+        let v: Vote = body(req)?
+        let found = Shared.with_mutex(db) { mut d => set_vote(mut d, id, v.value)? }
+        if !found { fail Problem { status: 404, message: "no item $id" } }
+        return http.Response.no_content()
+    }
+    if route == READ_ALL {
+        let r: ReadAll = body(req)?
+        if !r.ids.is_empty() {
+            if r.ids.len() > 500 { fail Problem { status: 422, message: "at most 500 ids at once" } }
+            let n = Shared.with_mutex(db) { mut d => mark_ids_read(mut d, r.ids)? }
+            return http.Response.json(200, Count { count: n })
+        }
+        let before = if r.before == 0 { now_s() } else { r.before }
+        let n = Shared.with_mutex(db) { mut d => mark_all_read(mut d, r.stream, r.feed, before)? }
+        return http.Response.json(200, Count { count: n })
+    }
+    if route == STREAMS {
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => list_streams(mut d)? })
+    }
+    if route == SAVE_STREAM {
+        let ns: NewStream = body(req)?
+        if ns.name.trim().is_empty() { fail Problem { status: 422, message: "name is required" } }
+        let slug = slugify(ns.name)
+        let id = Shared.with_mutex(db) { mut d => save_stream(mut d, ns.name.trim(), slug, ns.feed_ids, ns.include, ns.exclude)? }
+        return http.Response.json(201, Created { id, slug })
+    }
+    if route == DELETE_STREAM {
+        let id = id_param(req)?
+        Shared.with_mutex(db) { mut d => delete_stream(mut d, id)? }
+        return http.Response.no_content()
+    }
+    fail Problem { status: 404, message: "Not Found" }
+}
+
+/// `/streams/<slug>.rss` or `.atom`: a stream as a feed, readable without a token.
+priv fn serve_stream(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock } fails { Problem, StoreError } {
+    let file = param(req, 0)
+    let atom = file.ends_with(".atom")
+    let slug = if atom { std.text.from_utf8_lossy(file[0..file.len() - 5]) } else if file.ends_with(".rss") { std.text.from_utf8_lossy(file[0..file.len() - 4]) } else { file.clone() }
+    let unread = flag(query(req, "unread"))
+    let limit = std.num.min(num(query(req, "limit"), 100), 500)
+    let (name, items) = if slug == "for-you" {
+        let q = ItemQuery { min_score: s.scoring.for_you_min, unread_only: unread, limit, now: now_s() }
+        ("For you", Shared.with_mutex(db) { mut d => list_items(mut d, q)? })
+    } else {
+        let st = Shared.with_mutex(db) { mut d => stream_by_slug(mut d, slug)? }
+        let .Some(stream) = st else { fail Problem { status: 404, message: "no stream '$slug'" } }
+        let q = ItemQuery { stream: stream.id, unread_only: unread, limit, now: now_s() }
+        (stream.name.clone(), Shared.with_mutex(db) { mut d => list_items(mut d, q)? })
+    }
+    let self_url = "${s.public_url}/streams/$file"
+    if atom {
+        http.Response.text(200, render_atom(name, self_url, s.public_url, items, now_s(), s.open_secret)).with_content_type("application/atom+xml; charset=utf-8")
+    } else {
+        http.Response.text(200, render_rss(name, self_url, s.public_url, items, now_s(), s.open_secret)).with_content_type("application/rss+xml; charset=utf-8")
+    }
+}
+
+/// `/open/<id>`: mark read, then send the browser to the article.
+priv fn open_item(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http.Request) -> http.Response needs { std.sys.Fs } fails { Problem, StoreError } {
+    let id = id_param(req)?
+    // Only links Venna handed out work: guessing ids gives nothing.
+    if !open_sig_ok(s.open_secret, id, query(req, "s") ?? "") { fail Problem { status: 404, message: "no item $id" } }
+    let found = Shared.with_mutex(db) { mut d => open_item_link(mut d, id)? }
+    let .Some(link) = found else { fail Problem { status: 404, message: "no item $id" } }
+    // Marked read either way; an item without a web link leads back to the reader.
+    http.Response.empty(302).with_header("Location", if link.is_empty() { "/" } else { link }).with_header("Cache-Control", "no-store")
+}
+
+/// Whether the browser's login cookie carries the token (always true without a token).
+priv fn logged_in(req: http.Request, token: str) -> bool {
+    token.is_empty() || std.crypto.ct_eq(cookie_token(req), session_value(token))
+}
+
+priv fn see_other(to: str) -> http.Response {
+    http.Response.empty(303).with_header("Location", to)
+}
+
+priv fn view_of(req: http.Request) -> View {
+    let unread = query(req, "unread") ?? "1"
+    View {
+        stream: id_query(query(req, "stream")),
+        feed: id_query(query(req, "feed")),
+        starred: (query(req, "starred") ?? "") == "1",
+        liked: (query(req, "liked") ?? "") == "1",
+        foryou: (query(req, "foryou") ?? "") == "1",
+        unread: unread != "0",
+        search: (query(req, "q") ?? "").trim(),
+        page: std.num.min(std.num.parse_u64(query(req, "page") ?? "0") ?? 0, 10_000),
+    }
+}
+
+/// HTML pages and login.
+priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: http.Request) -> http.Response
+    needs { std.sys.Fs, std.sys.Clock } fails { StoreError }
+{
+    if route == LOGIN_PAGE { return http.Response.html(200, login_page(false)) }
+    if route == LOGOUT { return see_other("/login").with_header("Set-Cookie", logout_cookie()).with_header("Clear-Site-Data", "\"cache\"") }
+    if route == LOGIN {
+        let form = std.text.from_utf8_lossy(req.body_bytes())
+        let given = (try std.url.query_param(form, "token")).ok() ?? ""
+        if !s.token.is_empty() && !std.crypto.ct_eq(given, s.token) { return http.Response.html(401, login_page(true)) }
+        return see_other("/").with_header("Set-Cookie", login_cookie(session_value(given), s.public_url.starts_with("https://")))
+    }
+    if !logged_in(req, s.token) { return see_other("/login") }
+    let now = now_s()
+    let page = if route == UI_FEEDS {
+        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now)? }
+    } else if route == UI_BROWSE {
+        let writer = llm_ready(s.scoring.chat)
+        Shared.with_mutex(db) { mut d => browse_page(mut d, writer)? }
+    } else if route == UI_TASTE {
+        Shared.with_mutex(db) { mut d => taste_page(mut d, s, now)? }
+    } else if route == UI_STREAMS {
+        Shared.with_mutex(db) { mut d => streams_page(mut d, s)? }
+    } else {
+        let v = view_of(req)
+        Shared.with_mutex(db) { mut d => reader_page(mut d, v, s.scoring, now, s.open_secret)? }
+    }
+    http.Response.html(200, move page).with_header("Cache-Control", "no-store")
+}
+
+/// Routes that wait on the network or a model. At most SLOW_LIMIT run at once, so the other
+/// workers stay free for pages, the widget and /health.
+priv fn is_slow(route: u32) -> bool {
+    route == DISCOVER || route == SUGGEST || route == POLL || route == REFRESH_FEED || route == ADD_FEED
+        || route == HN_COMMENTS || route == GEN_PROFILE || route == SCORE_NOW
+}
+
+priv const SLOW_LIMIT: u64 = 3
+
+/// Host of an Origin header value (`https://host:port` -> `host:port`).
+priv fn origin_host(o: str) -> str {
+    let o2 = url_origin(o)
+    if o2.starts_with("https://") { std.text.from_utf8_lossy(o2[8..o2.len()]) } else if o2.starts_with("http://") { std.text.from_utf8_lossy(o2[7..o2.len()]) } else { "" }
+}
+
+/// A write that is not authenticated by the bearer token (the browser cookie, or no token at all)
+/// must come from Venna's own pages: other sites, and other services on the same host name, may not.
+priv fn cross_site_write(req: http.Request, s: Settings) -> bool {
+    if req.method() is .Get || req.method() is .Head { return false }
+    if s.token.len() > 0 && std.crypto.ct_eq(req.header("Authorization") ?? "", "Bearer ${s.token}") { return false }
+    let site = req.header("Sec-Fetch-Site") ?? ""
+    if !site.is_empty() { return site != "same-origin" && site != "none" }
+    let origin = req.header("Origin") ?? ""
+    if origin.is_empty() || origin == "null" { return origin == "null" }
+    let host = origin_host(origin)
+    host != (req.header("Host") ?? "") && host != origin_host(s.public_url)
+}
+
+priv layer Rss(settings: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared<std.sync.Atomic<u64>>): http.WorkerHandler
+    needs { DiscoverNeeds, std.tasks.Tasks, std.sys.Stdio }
+{
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let route = meta.route_id
+        if route == HEALTH { return http.Outcome.Reply(http.Response.json(200, Health { ok: true })) }
+        if cross_site_write(req, settings) { return http.Outcome.Reply(harden(error(403, "cross-site request refused"))) }
+        let limited = is_slow(route)
+        if limited {
+            let before = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_add(1, std.sync.Ordering.AcqRel) }
+            if before >= SLOW_LIMIT {
+                let _ = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) }
+                return http.Outcome.Reply(harden(error(503, "busy with other slow requests, try again shortly").with_header("Retry-After", "5")))
+            }
+        }
+        let reply = try {
+            if route == SERVE_STREAM { serve_stream(settings, db, req)? }
+            else if route == OPEN { open_item(settings, db, req)? }
+            else if route == APP_CSS { asset("app.css") }
+            else if route == APP_JS { asset("app.js") }
+            else if route == APP_MANIFEST { web_app_file("/manifest.webmanifest", "") }
+            else if route == APP_SW { web_app_file("/sw.js", "") }
+            else if route == APP_ICON { web_app_file("", param(req, 0)) }
+            else if route >= UI_HOME && route < PROFILE { ui(settings, db, route, req)? }
+            else {
+                // The API takes the bearer token (Homarr, MCP clients) or the browser's login cookie.
+                if !logged_in(req, settings.token) {
+                    if refuse(req, settings.token) is .Some(no) { return http.Outcome.Reply(harden(no)) }
+                }
+                answer(settings, db, route, req)?
+            }
+        } catch {
+            Problem { status, message } => error(status, message),
+            StoreError { detail } => {
+                // SQL details stay in the log; clients (some routes are public) get a plain message.
+                std.sys.Stdio.eprintln("venna: database error: $detail")
+                error(500, "database error")
+            },
+        }
+        if limited { let _ = Shared.with(slow) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) } }
+        http.Outcome.Reply(harden(reply))
+    }
+}
+
+/// Take a named job lock in the database (one poll round, one scoring round at a time).
+/// A claim older than 15 minutes counts as abandoned.
+pub fn claim_job(mut d: bsqlite.Database, key: str, now: i64) -> bool needs { std.sys.Fs } fails { StoreError } {
+    let since = std.num.parse_i64(meta_get(mut d, key)?) ?? 0
+    if since > 0 && now - since < 900 { return false }
+    meta_set(mut d, key, "$now")?
+    true
+}
+
+/// `venna serve`.
+pub fn serve_command() -> u8 needs { std.sys.Host, http.Client, http.HostLookup, std.tasks.Tasks } {
+    let s = settings()
+    if s.token == "change-me" {
+        std.sys.Stdio.eprintln("venna: API_TOKEN is still the example value 'change-me'; set a real one (openssl rand -hex 24)")
+        return 1u8
+    }
+    let _ = try std.sys.Fs.make_dir_all(s.data_dir)
+    let path = std.path.join(s.data_dir, "venna.db")
+    let opened = try open_store(path)
+    let .Ok(database) = move opened else {
+        std.sys.Stdio.eprintln("venna: cannot open $path")
+        return 1u8
+    }
+    let secret = try load_open_secret(mut database)
+    let .Ok(sec) = move secret else {
+        std.sys.Stdio.eprintln("venna: cannot create the link secret")
+        bsqlite.Database.close(move database)
+        return 1u8
+    }
+    s.open_secret = sec
+    let watched = try watch_signals()
+    let .Ok(signals) = move watched else {
+        std.sys.Stdio.eprintln("venna: cannot watch for SIGINT/SIGTERM")
+        bsqlite.Database.close(move database)
+        return 1u8
+    }
+    let db = Shared.new_mutex(move database)
+    // Claims left by a previous process (crash, restart mid-round) would block jobs for 15 minutes.
+    Shared.with_mutex(db) { mut d =>
+        let _ = try meta_set(mut d, "poll_since", "0")
+        let _ = try meta_set(mut d, "scoring_since", "0")
+    }
+    if s.token.is_empty() {
+        std.sys.Stdio.eprintln("venna: WARNING: API_TOKEN is not set; the web UI and API are open to anyone who can reach this port")
+    }
+    let slow = Shared.new_atomic<u64>(0)
+    std.sys.Stdio.eprintln("venna: serving on port ${port()}, data in ${s.data_dir}, feeds at ${s.public_url}/streams/<name>.rss")
+    scope {
+        let poller = fork { poll_forever(db, s) }
+        let code: u8 = provide { Rss(s, db, slow) } {
+            try {
+                serve(port(), routes(), move signals)?
+                0u8
+            } catch {
+                ServeError { message } => {
+                    std.sys.Stdio.eprintln("venna: $message")
+                    1u8
+                },
+            }
+        }
+        // The poller sleeps between rounds; the process must still stop at once.
+        std.sys.Process.exit(code)
+        poller.join_ok()
+    }
+    Shared.release_atomic(move slow)
+    Shared.release_mutex_with(move db) { move d => bsqlite.Database.close(move d) }
+    0u8
+}

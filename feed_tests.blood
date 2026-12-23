@@ -1,0 +1,188 @@
+namespace venna
+
+test "rss 2.0 with cdata, entities and dc:date" {
+    let doc = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Example &amp; Co</title>
+    <link>https://example.com/</link>
+    <description>A test feed</description>
+    <item>
+      <title><![CDATA[First <post>]]></title>
+      <link>https://example.com/1</link>
+      <guid isPermaLink="false">ex-1</guid>
+      <pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate>
+      <description>&lt;p&gt;Hello &amp;amp; welcome&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Second</title>
+      <link>https://example.com/2</link>
+      <dc:date>2026-12-22T08:00:00Z</dc:date>
+    </item>
+  </channel>
+</rss>"#
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.kind == FeedKind.Rss
+    assert f.title == "Example & Co"
+    assert f.link == "https://example.com/"
+    assert f.items.len() == 2
+    assert f.items[0].title == "First <post>"
+    assert f.items[0].link == "https://example.com/1"
+    assert f.items[0].guid == "ex-1"
+    assert f.items[1].guid == ""
+    assert f.items[0].date == "Mon, 21 Dec 2026 10:00:00 GMT"
+    assert plain_text(f.items[0].summary) == "Hello & welcome"
+    assert f.items[1].date == "2026-12-22T08:00:00Z"
+    assert f.items[1].summary == ""
+}
+
+test "atom with alternate links and xhtml content" {
+    let doc = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Atom Blog</title>
+  <link rel="self" href="https://blog.test/atom.xml"/>
+  <link href="https://blog.test/"/>
+  <updated>2026-12-20T00:00:00Z</updated>
+  <entry>
+    <title>Entry one</title>
+    <id>tag:blog.test,2026:1</id>
+    <link rel="replies" href="https://blog.test/1#comments"/>
+    <link rel="alternate" href="https://blog.test/1"/>
+    <published>2026-12-19T12:00:00Z</published>
+    <updated>2026-12-20T12:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Para <b>one</b></p><p>two</p></div></content>
+  </entry>
+  <entry>
+    <title>Entry two</title>
+    <link href="https://blog.test/2"/>
+    <updated>2026-12-21T12:00:00Z</updated>
+    <summary>Short</summary>
+    <content type="html">&lt;p&gt;Long&lt;/p&gt;</content>
+  </entry>
+</feed>"#
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.kind == FeedKind.Atom
+    assert f.title == "Atom Blog"
+    assert f.link == "https://blog.test/"
+    assert f.items.len() == 2
+    assert f.items[0].link == "https://blog.test/1"
+    assert f.items[0].guid == "tag:blog.test,2026:1"
+    assert f.items[0].date == "2026-12-19T12:00:00Z"
+    assert plain_text(f.items[0].summary) == "Para one two"
+    assert f.items[1].link == "https://blog.test/2"
+    assert f.items[1].date == "2026-12-21T12:00:00Z"
+    assert f.items[1].summary == "Short"
+}
+
+test "rss 1.0 rdf" {
+    let doc = r#"<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://arxiv.test/">
+    <title>arXiv test</title>
+    <link>https://arxiv.test/</link>
+  </channel>
+  <item rdf:about="https://arxiv.test/abs/1">
+    <title>A paper</title>
+    <link>https://arxiv.test/abs/1</link>
+    <dc:date>2026-12-23</dc:date>
+  </item>
+</rdf:RDF>"#
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.kind == FeedKind.Rdf
+    assert f.title == "arXiv test"
+    assert f.items.len() == 1
+    assert f.items[0].title == "A paper"
+    assert f.items[0].date == "2026-12-23"
+}
+
+test "byte order mark is skipped" {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(0xEFu8)
+    b.push_byte(0xBBu8)
+    b.push_byte(0xBFu8)
+    b.push_str("<rss><channel><title>T</title></channel></rss>")
+    let f = parse(b.view_of())?
+    assert f.title == "T"
+}
+
+test "malformed xml is reported" {
+    let bad = try { parse(std.bytes.of_str("<rss><channel></rss>"))?; false } catch { ParseError { .. } => true }
+    assert bad
+    let junk = try { parse(std.bytes.of_str("<html><body>not < a feed"))?; false } catch { ParseError { .. } => true }
+    assert junk
+}
+
+test "plain_text and shorten" {
+    assert plain_text("<p>a\n  b</p><p>c</p>") == "a b c"
+    assert shorten("hello world", 5) == "hello…"
+    assert shorten("hi", 5) == "hi"
+    assert shorten("héllo", 2) == "h…"
+}
+
+test "images and comment links" {
+    let doc = r#"<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
+<channel><title>T</title>
+<item><title>Guardian style</title><link>https://g.test/1</link><description>Text only</description>
+  <media:content width="140" url="https://img.test/small.jpg"><media:credit scheme="urn:ebu">Photo: X</media:credit></media:content>
+  <media:content width="460" url="https://img.test/big.jpg"><media:credit>Photo: Y</media:credit></media:content>
+</item>
+<item><title>BBC style</title><link>https://b.test/1</link><media:thumbnail width="240" height="135" url="https://img.test/thumb.jpg"/></item>
+<item><title>Enclosure</title><link>https://e.test/1</link><enclosure url="https://img.test/e.png" type="image/png" length="1"/><enclosure url="https://x.test/a.mp3" type="audio/mpeg" length="1"/></item>
+<item><title>G1 style</title><link>https://g1.test/1</link><description><![CDATA[<img src="//s.glbimg.test/a.jpg?x=1&amp;y=2" /><br/>Texto]]></description></item>
+<item><title>HN style</title><link>https://h.test/1</link><comments>https://news.ycombinator.com/item?id=5</comments><slash:comments>12</slash:comments></item>
+</channel></rss>"#
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.items[0].image == "https://img.test/big.jpg"
+    assert f.items[0].summary == "Text only"
+    assert f.items[1].image == "https://img.test/thumb.jpg"
+    assert f.items[2].image == "https://img.test/e.png"
+    assert f.items[3].image == "https://s.glbimg.test/a.jpg?x=1&y=2"
+    assert f.items[4].comments == "https://news.ycombinator.com/item?id=5"
+    assert f.items[4].image == ""
+}
+
+test "atom enclosure and replies" {
+    let doc = r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title>E</title><id>e1</id><link rel="alternate" href="https://a.test/e"/>
+<link rel="enclosure" type="image/jpeg" href="https://img.test/a.jpg"/>
+<link rel="replies" type="text/html" href="https://a.test/e#comments"/>
+<link rel="replies" type="application/atom+xml" href="https://a.test/e/comments.atom"/>
+<content type="html">&lt;p&gt;Body&lt;/p&gt;</content></entry></feed>"#
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.items[0].link == "https://a.test/e"
+    assert f.items[0].image == "https://img.test/a.jpg"
+    assert f.items[0].comments == "https://a.test/e#comments"
+    assert first_img("<p>no image</p>") == ""
+    assert first_img("<img alt='x' src='https://i.test/q.gif'>") == "https://i.test/q.gif"
+    assert first_img("<img src=\"javascript:alert(1)\">") == ""
+}
+
+test "multi-byte text near slice limits" {
+    let pad = std.text.join(["я" for _ in 0..1500], "")
+    assert first_img("<img alt=\"$pad\" src=\"https://i.test/x.png\">") == ""
+    assert first_img("<p>$pad</p>") == ""
+    assert canonical_link("ççç") == ""
+    assert canonical_link("я") == ""
+}
+
+test "latin-1 and windows-1252 feeds" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><rss><channel><title>Folha</title><item><title>S")
+    b.push_byte(0xE3u8)  // ã
+    b.push_str("o Paulo ")
+    b.push_byte(0x93u8)  // “ (windows-1252)
+    b.push_str("hoje")
+    b.push_byte(0x94u8)  // ”
+    b.push_str("</title></item></channel></rss>")
+    let f = parse(b.view_of())?
+    assert f.items[0].title == "São Paulo “hoje”"
+    assert declared_encoding(std.bytes.of_str("<?xml version='1.0' encoding='Windows-1252'?>")) == "windows-1252"
+    assert declared_encoding(std.bytes.of_str("<rss>")) == ""
+    // Undeclared invalid bytes are replaced, not fatal.
+    let c = std.bytes.Bytes.new()
+    c.push_str("<rss><channel><title>A")
+    c.push_byte(0xFFu8)
+    c.push_str("B</title></channel></rss>")
+    assert parse(c.view_of())?.title == "A\u{FFFD}B"
+}

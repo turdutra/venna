@@ -1,0 +1,68 @@
+namespace venna
+
+fn row(id: i64, move title: str) -> ItemRow {
+    ItemRow { id, feed_id: 1, feed_title: "Feed &amp; Co", title, link: "", summary: "<p>Some <b>text</b></p>", published: 0, read: false, starred: false, vote: 0, score: -1 }
+}
+
+test "decisions request has the API's field names" {
+    let qs: Map<str, Question> = Map.new()
+    qs.insert("i7", Question { instructions: "q", criteria: NoulCriteria { r#true: "yes", r#false: "no" } })
+    let j = std.json.encode(DecisionRequest { model: "typesafe/jev-1.14", state: "s", questions: qs })
+    assert j.contains("\"type\":\"noul\"")
+    assert j.contains("\"true\":\"yes\"")
+    assert j.contains("\"false\":\"no\"")
+    assert j.contains("\"questions\":{\"i7\":")
+}
+
+test "decisions reply decodes, refusals are skipped" {
+    let r = std.json.decode<DecisionReply>(r#"{"id":"gen-dec-1","model":"typesafe/jev-1.14","answers":{"i1":{"type":"noul","noul":0.83,"confidence":0.9},"i2":{"type":"refusal"}},"usage":{"input_tokens":10,"cost":0.0000004}}"#)?
+    assert r.answers.len() == 2
+    if r.answers.get_view("i1") is .Some(a) { assert a.noul > 0.8 } else { assert false }
+    if r.answers.get_view("i2") is .Some(a) { assert a.noul < 0.0 } else { assert false }
+}
+
+test "chat answers with thinking and fences parse" {
+    let a = "<think>hmm {not this}</think>\n```json\n{\"scores\": {\"3\": 80, \"4\": 15}}\n```"
+    let s = std.json.decode<ChatScores>(json_object_in(a))?
+    assert s.scores.lookup("3") == .Some(80i64)
+    assert json_object_in("no json here") == ""
+}
+
+test "profile state, writer prompt and item lines" {
+    assert profile_state("  Likes: quantum\n") == "READER PROFILE (what this reader likes and dislikes):\nLikes: quantum\n"
+    let votes: Vec<VotedItem> = [
+        VotedItem { vote: 1, title: "Quantum error correction", feed: "Nature", opened: true },
+        VotedItem { vote: -1, title: "Football &amp; results", feed: "BBC", opened: false },
+    ]
+    let p = writer_prompt(votes, "Notes: I am a physicist.")
+    assert p.contains("THUMBS UP:\n- Quantum error correction (Nature)\n")
+    assert p.contains("THUMBS DOWN:\n- Football & results (BBC)\n")
+    assert p.contains("CURRENT PROFILE:\nNotes: I am a physicist.")
+    assert !writer_prompt(votes, "").contains("CURRENT PROFILE")
+    assert item_line(row(3, move "X")) == "X (source: Feed & Co) — Some text"
+}
+
+test "clean answers" {
+    assert clean_answer("<think>x</think>\n  Likes: a  ") == "Likes: a"
+    assert clean_answer("```text\nLikes: a\n```") == "Likes: a"
+    assert clean_answer("Likes: b") == "Likes: b"
+}
+
+test "llm config presets" {
+    let d = llm_config("DeepSeek", "", "", " k ")
+    assert d.base_url == "https://api.deepseek.com"
+    assert d.model == "deepseek-chat"
+    assert d.api_key == "k"
+    let o = llm_config("ollama", "http://pc:11434/v1/", "qwen3:4b", "")
+    assert o.base_url == "http://pc:11434/v1"
+    assert llm_ready(o)
+    assert !llm_ready(llm_config("openai", "", "", "k"))
+    assert !llm_ready(llm_config("", "", "", ""))
+}
+
+test "decisions endpoint" {
+    assert decisions_endpoint("https://openrouter.ai/api/v1") == "https://openrouter.ai/api/v1/decisions"
+    assert decisions_endpoint("https://openrouter.ai/api/v1/") == "https://openrouter.ai/api/v1/decisions"
+    assert decisions_endpoint("http://pc:8080/v1/systemone") == "http://pc:8080/v1/systemone"
+    assert decisions_endpoint("https://openrouter.ai/api/v1/decisions") == "https://openrouter.ai/api/v1/decisions"
+}

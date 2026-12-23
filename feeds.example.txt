@@ -1,0 +1,7 @@
+# One feed per line. URLs or local files.
+https://blog.rust-lang.org/feed.xml
+https://feeds.bbci.co.uk/news/rss.xml
+https://export.arxiv.org/rss/quant-ph
+https://github.blog/feed/
+https://hnrss.org/frontpage
+https://xkcd.com/atom.xml

@@ -1,0 +1,14 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/venna
+/blood_rss
+.env
+compose.yml
+# Local working notes (not published)
+PROGRESS.md

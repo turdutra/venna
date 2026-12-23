@@ -1,0 +1,163 @@
+/// Hacker News extras: points and comment counts from hnrss texts, and the top comments of a story
+/// (order from HN's Firebase API, texts from the Algolia API: two requests per story).
+namespace venna
+
+/// The story id in a news.ycombinator.com/item?id=N link, or 0.
+pub fn hn_story_id(url: str) -> i64 {
+    let c = canonical_link(url)
+    if !c.starts_with("news.ycombinator.com/item?") { return 0 }
+    let at = (try c.find("id=")).ok() ?? return 0
+    let digits = std.bytes.Bytes.new()
+    for i in at + 3..c.len() {
+        let b = c.byte(i)
+        if b < '0' || b > '9' { break }
+        digits.push_byte(b)
+    }
+    std.num.parse_i64(std.text.from_utf8_lossy(digits.view_of())) ?? 0
+}
+
+/// The number after `label` in a plain-text summary ("Points: 6"), or -1.
+priv fn number_after(text: str, label: str) -> i64 {
+    let at = (try text.find(label)).ok() ?? return -1
+    let digits = std.bytes.Bytes.new()
+    for i in at + label.len()..text.len() {
+        let b = text.byte(i)
+        if b >= '0' && b <= '9' { digits.push_byte(b) } else if !digits.is_empty() { break } else if b != ' ' { break }
+    }
+    std.num.parse_i64(std.text.from_utf8_lossy(digits.view_of())) ?? -1
+}
+
+/// hnrss writes "Points: N" and "# Comments: N" in its descriptions: (points, comments), -1 when absent.
+pub fn hnrss_counts(summary: str) -> (i64, i64) {
+    let t = plain_text(summary)
+    (number_after(t, "Points:"), number_after(t, "# Comments:"))
+}
+
+@derive(std.Json)
+priv struct FirebaseItem { score: i64 = 0, descendants: i64 = 0, kids: Vec<i64> = [] }
+
+@derive(std.Json)
+priv struct AlgoliaItem {
+    id: i64 = 0,
+    author: Option<str> = .None,
+    text: Option<str> = .None,
+    created_at_i: i64 = 0,
+    children: Vec<AlgoliaItem> = [],
+}
+
+@derive(std.Json)
+priv struct FirebaseComment {
+    by: Option<str> = .None,
+    text: Option<str> = .None,
+    time: i64 = 0,
+    kids: Vec<i64> = [],
+    deleted: bool = false,
+    dead: bool = false,
+}
+
+@derive(std.Json)
+pub struct HnComment { pub author: str, pub age: str, pub paragraphs: Vec<str>, pub replies: i64 }
+
+@derive(std.Json)
+pub struct HnThread { pub story: i64, pub url: str, pub points: i64, pub count: i64, pub comments: Vec<HnComment> }
+
+@derive(Eq, Show)
+pub struct HnError { pub detail: str }
+
+/// HN comment HTML as plain paragraphs (text the browser shows as text, never as HTML).
+pub fn hn_paragraphs(html: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in html.split("<p>") {
+        let p = plain_text(part)
+        if !p.is_empty() { out.push(move p) }
+    }
+    out
+}
+
+priv fn count_replies(c: AlgoliaItem) -> i64 {
+    let n: i64 = 0
+    for k in c.children {
+        if k.text.is_some() { n = n + 1 }
+        n = n + count_replies(k)
+    }
+    n
+}
+
+priv fn get_json(url: str) -> str needs { http.Client } fails { HnError } {
+    let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 15_000 })
+    let resp = try { http.Client.execute(req)? } catch { e => fail HnError { detail: "HN API: ${std.text.show(e)}" } }
+    if resp.status != 200 { fail HnError { detail: "HN API answered HTTP ${resp.status}" } }
+    std.text.from_utf8_lossy(resp.body)
+}
+
+/// The top `max` comments of story `id`, in HN's ranking order.
+pub fn hn_thread(id: i64, max: u64, now: i64) -> HnThread needs { http.Client, std.tasks.Tasks } fails { HnError } {
+    // Both requests at once: each opens its own TLS connection, which is most of the wait.
+    let (fb_res, al_res) = all {
+        try get_json("https://hacker-news.firebaseio.com/v0/item/$id.json"),
+        try get_json("https://hn.algolia.com/api/v1/items/$id"),
+    }
+    let fb_text = match move fb_res { .Ok(t) => t, .Err(e) => fail e }
+    let fb = std.json.decode<FirebaseItem>(fb_text) catch { _ => fail HnError { detail: "unexpected answer from the HN API" } }
+    // Algolia drops stories HN's moderators killed; then read the comments one by one from Firebase.
+    let .Ok(al_text) = move al_res else {
+        return HnThread { story: id, url: "https://news.ycombinator.com/item?id=$id", points: fb.score, count: fb.descendants, comments: firebase_comments(fb.kids, max, now) }
+    }
+    let al = std.json.decode<AlgoliaItem>(al_text) catch { _ => fail HnError { detail: "unexpected answer from the HN search API" } }
+    let out: Vec<HnComment> = []
+    for kid in fb.kids {
+        if out.len() >= max { break }
+        for c in al.children {
+            if c.id != kid { continue }
+            if c.text is .Some(t) {
+                out.push(HnComment {
+                    author: if c.author is .Some(a) { a.clone() } else { "[deleted]" },
+                    age: age_label(c.created_at_i, now),
+                    paragraphs: hn_paragraphs(t),
+                    replies: count_replies(c),
+                })
+            }
+        }
+    }
+    HnThread { story: id, url: "https://news.ycombinator.com/item?id=$id", points: fb.score, count: fb.descendants, comments: out }
+}
+
+/// The first `max` live comments among `kids`, one Firebase request each (fallback path).
+priv fn firebase_comments(kids: Vec<i64>, max: u64, now: i64) -> Vec<HnComment> needs { http.Client } {
+    let out: Vec<HnComment> = []
+    for kid in kids {
+        if out.len() >= max { break }
+        let text = (try get_json("https://hacker-news.firebaseio.com/v0/item/$kid.json")).ok() ?? continue
+        let c = (try std.json.decode<FirebaseComment>(text)).ok() ?? continue
+        if c.deleted || c.dead { continue }
+        if c.text is .Some(t) {
+            out.push(HnComment {
+                author: if c.by is .Some(a) { a.clone() } else { "[deleted]" },
+                age: age_label(c.time, now),
+                paragraphs: hn_paragraphs(t),
+                replies: c.kids.len().to_i64(),
+            })
+        }
+    }
+    out
+}
+
+// ---- cache: a thread fetched in the last 5 minutes is answered from the database ----
+
+priv const HN_CACHE_SECONDS: i64 = 300
+priv const HN_CACHE_MAX: i64 = 100
+
+/// The cached JSON of story `id` if fetched less than 5 minutes ago.
+pub fn hn_cache_get(mut db: bsqlite.Database, id: i64, now: i64) -> Option<str> needs { std.sys.Fs } fails { StoreError } {
+    let v = meta_get(mut db, "hn:$id")?
+    let nl = (try v.find("\n")).ok() ?? return .None
+    let at = std.num.parse_i64(std.text.from_utf8_lossy(v[0..nl])) ?? return .None
+    if now - at >= HN_CACHE_SECONDS { return .None }
+    .Some(std.text.from_utf8_lossy(v[nl + 1..v.len()]))
+}
+
+/// Remember a thread; keeps at most 100 by dropping the oldest.
+pub fn hn_cache_put(mut db: bsqlite.Database, id: i64, json: str, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    meta_set(mut db, "hn:$id", "$now\n$json")?
+    meta_trim_prefix(mut db, "hn:", HN_CACHE_MAX)?
+}

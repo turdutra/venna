@@ -1,0 +1,91 @@
+/// `venna bench-db PATH`: time the queries the pages run, on a copy of a real database.
+namespace venna
+
+priv fn time_it(name: str, runs: u64, f: () -> u64) -> str {
+    let n: u64 = 0
+    let t0 = std.perf.now_ns()
+    for _ in 0..runs { n = n + f() }
+    let us = (std.perf.now_ns() - t0) / runs / 1000
+    "${name}: ${us} us/run (result $n)\n"
+}
+
+priv fn plan_name(p: bsqlite.Plan) -> str {
+    match p {
+        .NoTable => "NoTable", .Join => "Join", .HashJoin => "HashJoin", .Derived => "Derived", .Compound => "Compound",
+        .CountStar => "CountStar", .RowidSeek(_) => "RowidSeek", .RowidRange(_) => "RowidRange", .IndexEq => "IndexEq",
+        .IndexRange => "IndexRange", .IndexScan => "IndexScan", .PrimaryIndex => "PrimaryIndex", .TableScan => "TableScan", .LimitZero => "LimitZero",
+    }
+}
+
+/// Time one SQL statement and report the access path bsqlite picked.
+priv fn sql_case(mut db: bsqlite.Database, label: str, sql: str) -> str needs { std.sys.Fs } {
+    let none: Vec<bsqlite.OwnedVal> = []
+    let t0 = std.perf.now_ns()
+    let r = try db.query_params(sql, none.view_of())
+    let us = (std.perf.now_ns() - t0) / 1000
+    match move r {
+        .Ok(rs) => "${label}: ${us} us, ${rs.len()} rows, plan ${plan_name(rs.outcome.plan)}, peak ${rs.outcome.peak_rows}\n",
+        .Err(e) => "${label}: error ${std.text.show(e)}\n",
+    }
+}
+
+pub fn bench_db_command(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    let opened = try open_store(path)
+    let .Ok(db) = move opened else {
+        std.sys.Stdio.eprintln("bench-db: cannot open $path")
+        return 1u8
+    }
+    let out = ""
+    let now: i64 = 1798043427
+    out.push(time_it("windowed: latest 50", 10) { => (list_items(mut db, ItemQuery { limit: 50, now }) ?? []).len() })
+    out.push(time_it("windowed: unread 50", 10) { => (list_items(mut db, ItemQuery { unread_only: true, limit: 50, now }) ?? []).len() })
+    out.push(time_it("windowed: stream 1 limit 50", 10) { => (list_items(mut db, ItemQuery { stream: 1, limit: 50, now }) ?? []).len() })
+    out.push(time_it("windowed: page 20 (offset 1000)", 10) { => (list_items(mut db, ItemQuery { limit: 50, offset: 1000, now }) ?? []).len() })
+    out.push(time_it("windowed: search 'quantum'", 5) { => (list_items(mut db, ItemQuery { search: "quantum", limit: 50, now }) ?? []).len() })
+    out.push(time_it("total_unread (counters)", 10) { => (total_unread(mut db) ?? 0).to_u64() })
+    out.push(time_it("widget_data (new)", 5) { => (widget_data(mut db, "http://h", "streams", 15, true, -1, now, "k") ?? WidgetData { total_unread: 0, tabs: [] }).tabs.len() })
+    out.push(time_it("widget_data feeds tabs (new)", 5) { => (widget_data(mut db, "http://h", "feeds", 15, true, 60, now, "k") ?? WidgetData { total_unread: 0, tabs: [] }).tabs.len() })
+    for st in list_streams(mut db) ?? [] {
+        let sid = st.id
+        out.push(time_it("  stream ${st.slug} unread 15 (filtered: ${!st.include.is_empty()})", 3) { => (list_items(mut db, ItemQuery { stream: sid, unread_only: true, limit: 15, now }) ?? []).len() })
+    }
+    out.push(time_it("list_items limit 50", 10) { => (list_items(mut db, ItemQuery { limit: 50 }) ?? []).len() })
+    out.push(time_it("list_items unread limit 50", 10) { => (list_items(mut db, ItemQuery { unread_only: true, limit: 50 }) ?? []).len() })
+    out.push(time_it("list_items stream 1 limit 50", 10) { => (list_items(mut db, ItemQuery { stream: 1, limit: 50 }) ?? []).len() })
+    out.push(time_it("list_items feed 1 limit 50", 10) { => (list_items(mut db, ItemQuery { feed: 1, limit: 50 }) ?? []).len() })
+    out.push(time_it("unread count via list_items", 3) { => (list_items(mut db, ItemQuery { unread_only: true, limit: 100_000 }) ?? []).len() })
+    out.push(time_it("count_items unread", 10) { => (count_items(mut db, ItemQuery { unread_only: true }) ?? 0).to_u64() })
+    out.push(time_it("list_feeds", 10) { => (list_feeds(mut db) ?? []).len() })
+    out.push(time_it("list_streams", 10) { => (list_streams(mut db) ?? []).len() })
+    out.push(time_it("stream_unread_counts", 10) { => (stream_unread_counts(mut db) ?? []).len() })
+    out.push(time_it("search 'quantum' limit 50", 5) { => (list_items(mut db, ItemQuery { search: "quantum", limit: 50 }) ?? []).len() })
+    out.push("--- raw SQL ---\n")
+    for (label, sql) in [
+        ("order by published desc limit 50", "SELECT id FROM items ORDER BY published DESC LIMIT 50"),
+        ("order by published desc, id desc limit 50", "SELECT id FROM items ORDER BY published DESC, id DESC LIMIT 50"),
+        ("join feeds, order, limit 50", "SELECT i.id, f.title FROM items i JOIN feeds f ON f.id = i.feed_id ORDER BY i.published DESC, i.id DESC LIMIT 50"),
+        ("subquery order, then join", "SELECT i.id, f.title FROM (SELECT * FROM items ORDER BY published DESC, id DESC LIMIT 50) i JOIN feeds f ON f.id = i.feed_id ORDER BY i.published DESC, i.id DESC"),
+        ("count(*) all", "SELECT count(*) FROM items"),
+        ("count read=0", "SELECT count(*) FROM items WHERE read = 0"),
+        ("count read=0 indexed by", "SELECT count(*) FROM items INDEXED BY items_unread_feed WHERE read = 0"),
+        ("unread per feed group by", "SELECT feed_id, count(*) FROM items WHERE read = 0 GROUP BY feed_id"),
+        ("where read=0 order limit 50", "SELECT id FROM items WHERE read = 0 ORDER BY published DESC, id DESC LIMIT 50"),
+        ("published > 2 days, order, limit 50", "SELECT id FROM items WHERE published > (SELECT max(published) FROM items) - 172800 ORDER BY published DESC, id DESC LIMIT 50"),
+        ("published > literal, order, limit 50", "SELECT id FROM items WHERE published > 1798000000 ORDER BY published DESC, id DESC LIMIT 50"),
+        ("published > literal, all columns + join", "SELECT i.id, f.title, i.title, i.link, i.summary FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.published > 1798000000 ORDER BY i.published DESC, i.id DESC LIMIT 50"),
+        ("max(published)", "SELECT max(published) FROM items"),
+        ("feed_id = 1", "SELECT id FROM items WHERE feed_id = 1 ORDER BY published DESC LIMIT 15"),
+        ("feed_id IN (1, 3)", "SELECT id FROM items WHERE feed_id IN (1, 3) ORDER BY published DESC LIMIT 15"),
+        ("feed_id = 1 UNION ALL feed_id = 3", "SELECT id, published FROM items WHERE feed_id = 1 UNION ALL SELECT id, published FROM items WHERE feed_id = 3 ORDER BY 2 DESC LIMIT 15"),
+        ("bench feed 20 wide, unread, top 15", "SELECT id, feed_id, title, link, summary, published, read, starred, vote, score FROM items WHERE feed_id = 20 AND read = 0 ORDER BY published DESC LIMIT 15"),
+        ("bench feed 20 narrow, unread, top 15", "SELECT id, published FROM items WHERE feed_id = 20 AND read = 0 ORDER BY published DESC LIMIT 15"),
+        ("bench feed 20 count rows", "SELECT count(*) FROM items WHERE feed_id = 20"),
+        ("10 feeds narrow union top 15", "SELECT id, published FROM items WHERE feed_id = 20 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 21 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 22 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 23 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 24 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 25 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 26 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 27 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 28 AND read = 0 UNION ALL SELECT id, published FROM items WHERE feed_id = 29 AND read = 0 ORDER BY 2 DESC LIMIT 15"),
+        ("rowid lookup of 15", "SELECT id, title, summary FROM items WHERE id IN (100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500)"),
+        ("feed 1 + LIKE", "SELECT id FROM items WHERE feed_id = 1 AND title LIKE '%ukrain%' ORDER BY published DESC LIMIT 15"),
+        ("sum feeds column", "SELECT sum(added) FROM feeds"),
+    ] { out.push(sql_case(mut db, label, sql)) }
+    std.sys.Stdio.eprintln(out)
+    bsqlite.Database.close(move db)
+    0u8
+}

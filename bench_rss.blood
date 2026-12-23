@@ -1,0 +1,104 @@
+/// Micro-benchmarks for the CPU-heavy pure parts: `blood bench`.
+/// Inputs are synthetic but shaped like real feeds (Guardian-sized HTML descriptions, 100 items).
+namespace venna
+
+priv const DESC: str = "&lt;p&gt;Guardian political correspondent &lt;strong&gt;Andrew Sparrow&lt;/strong&gt; is answering your questions about the &lt;a href=&quot;https://example.com/x?page=with%3Ablock&quot;&gt;latest news&lt;/a&gt; on Burnham, Reform and more.&lt;/p&gt;&lt;p&gt;Chris Philp, the shadow home secretary, has been tweeting this morning about migrants. He has not said anything about the government’s plans to reorganise police forces.&lt;/p&gt;"
+
+fn synth_rss(n: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>World news | The Guardian</title><link>https://www.theguardian.com/world</link><description>Latest</description>\n")
+    for i in 0..n {
+        b.push_str("<item><title>Ukrainians shelter in Kyiv’s metro station before Christmas ceasefire number ")
+        b.push_u64(i)
+        b.push_str("</title><link>https://www.theguardian.com/world/2026/dec/23/story-")
+        b.push_u64(i)
+        b.push_str("</link><guid isPermaLink=\"false\">guardian-")
+        b.push_u64(i)
+        b.push_str("</guid><pubDate>Wed, 23 Dec 2026 15:24:32 GMT</pubDate><dc:creator>Staff</dc:creator><description>")
+        b.push_str(DESC)
+        b.push_str("</description></item>\n")
+    }
+    b.push_str("</channel></rss>\n")
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn synth_atom(n: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Atom Blog</title><link href=\"https://blog.test/\"/>\n")
+    for i in 0..n {
+        b.push_str("<entry><title>Entry number ")
+        b.push_u64(i)
+        b.push_str("</title><id>tag:blog.test,2026:")
+        b.push_u64(i)
+        b.push_str("</id><link rel=\"alternate\" href=\"https://blog.test/")
+        b.push_u64(i)
+        b.push_str("\"/><published>2026-12-19T12:00:00Z</published><updated>2026-12-20T12:00:00+01:00</updated><content type=\"xhtml\"><div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Para <b>one</b> with some longer text in it to make the body realistic.</p><p>two</p></div></content></entry>\n")
+    }
+    b.push_str("</feed>\n")
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Parse a 100-item RSS 2.0 feed with HTML descriptions (~70 KB).
+pub fn bench_parse_rss_100(mut b: std.perf.Bencher) -> u64 {
+    let doc = synth_rss(100)
+    let n: u64 = 0
+    while b.step() {
+        let f = parse(doc) ?? Feed {}
+        n = f.items.len()
+    }
+    n
+}
+
+/// Parse a 100-entry Atom feed with XHTML content.
+pub fn bench_parse_atom_100(mut b: std.perf.Bencher) -> u64 {
+    let doc = synth_atom(100)
+    let n: u64 = 0
+    while b.step() {
+        let f = parse(doc) ?? Feed {}
+        n = f.items.len()
+    }
+    n
+}
+
+/// Parse dates in the formats feeds use (6 per step).
+pub fn bench_parse_dates(mut b: std.perf.Bencher) -> u64 {
+    let ds: Vec<str> = ["Wed, 23 Dec 2026 15:24:32 +0000", "23 Dec 2026 10:24:32 EST", "2026-12-23T15:24:32Z",
+        "2026-12-23T12:24:32.500-03:00", "2026-12-23 15:24:32", "2026-12-23"]
+    let acc: i64 = 0
+    while b.step() {
+        acc = 0
+        for d in ds { acc = acc + (parse_feed_date(d) ?? 0) % 7 }
+    }
+    acc.to_u64()
+}
+
+/// HTML description -> one plain line (done for every item shown).
+pub fn bench_plain_text(mut b: std.perf.Bencher) -> u64 {
+    let html = xml.decode(std.bytes.of_str(DESC))
+    let n: u64 = 0
+    while b.step() { n = plain_text(html).len() }
+    n
+}
+
+fn bench_rows(n: u64) -> Vec<ItemRow> {
+    let html = xml.decode(std.bytes.of_str(DESC))
+    [ItemRow { id: i.to_i64(), feed_id: 1, feed_title: "World news | The Guardian", title: "Ukrainians shelter in Kyiv’s metro station $i",
+        link: "https://www.theguardian.com/world/2026/dec/23/story-$i", summary: html.clone(), published: 1798039472 - i.to_i64() * 600,
+        read: false, starred: false, vote: 0, score: -1 } for i in 0..n]
+}
+
+/// Render a 100-item stream as RSS (served at /streams/<slug>.rss).
+pub fn bench_render_rss_100(mut b: std.perf.Bencher) -> u64 {
+    let rows = bench_rows(100)
+    let n: u64 = 0
+    while b.step() { n = render_rss("World", "http://h/streams/w.rss", "http://h", rows, 1798039472, "k").len() }
+    n
+}
+
+/// The same items encoded as the JSON the API and widget return.
+pub fn bench_items_json_100(mut b: std.perf.Bencher) -> u64 {
+    let rows = bench_rows(100)
+    let n: u64 = 0
+    while b.step() { n = std.json.encode(rows).len() }
+    n
+}

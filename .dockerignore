@@ -1,0 +1,10 @@
+# Only package.blood, package.lock and *.blood are needed to build.
+.blood/
+venna
+blood_rss
+assets/
+docs/
+tests/perf/
+tools/
+homarr-widget/
+*.md
