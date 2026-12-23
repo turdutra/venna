@@ -312,7 +312,7 @@ pub struct Suggestion { pub name: str, pub why: str, pub feed: Candidate }
 pub fn suggest_feeds(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, wish: str) -> Vec<Suggestion>
     needs { DiscoverNeeds } fails { StoreError, ScoreError }
 {
-    if !llm_ready(c.chat) { fail ScoreError { detail: "no LLM configured: set LLM_PROVIDER and LLM_MODEL" } }
+    if !llm_ready(c.chat) { fail ScoreError { detail: "no LLM set up: choose one in Settings" } }
     let (profile, feeds) = Shared.with_mutex(db) { mut d => (load_profile(mut d)?.text, list_feeds(mut d)?) }
     let prompt = "Suggest up to 10 news sites, blogs or journals with RSS or Atom feeds for this reader.\n\n"
     if !profile.is_empty() { prompt.push("READER PROFILE:\n${profile}\n\n") }

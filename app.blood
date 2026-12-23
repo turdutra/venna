@@ -24,45 +24,11 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     if v.trim().is_empty() { fallback.clone() } else { v.trim() }
 }
 
+/// What the container must know before it can serve. Everything else is set in the web UI (config.blood).
 pub fn settings() -> Settings needs { std.sys.Env } {
     let public = env_or("PUBLIC_URL", "http://localhost:${port()}")
     while public.ends_with("/") { public = std.text.from_utf8_lossy(public[0..public.len() - 1]) }
-    Settings {
-        data_dir: env_or("DATA_DIR", "/data"),
-        public_url: public,
-        token: env_or("API_TOKEN", ""),
-        poll_minutes: std.num.max(std.num.parse_u64(env_or("POLL_MINUTES", "30")) ?? 30, 5),
-        keep_days: std.num.parse_u64(env_or("KEEP_DAYS", "60")) ?? 60,
-        keep_unread_days: std.num.parse_u64(env_or("KEEP_UNREAD_DAYS", "30")) ?? 30,
-        max_items_per_feed: std.num.parse_u64(env_or("MAX_ITEMS_PER_FEED", "1000")) ?? 1000,
-        scoring: scoring_settings(),
-    }
-}
-
-/// SCORER=decisions|chat|off (default: decisions when DECISIONS_API_KEY or OPENROUTER_API_KEY is set,
-/// else chat when LLM_PROVIDER is set). DECISIONS_URL, DECISIONS_MODEL; LLM_PROVIDER, LLM_BASE_URL,
-/// LLM_MODEL, LLM_API_KEY; SCORE_MIN_VOTES, SCORE_DAILY_REQUESTS, SCORE_BATCH, FOR_YOU_MIN.
-pub fn scoring_settings() -> ScoringConfig needs { std.sys.Env } {
-    let key = env_or("DECISIONS_API_KEY", env_or("OPENROUTER_API_KEY", ""))
-    let url = env_or("DECISIONS_URL", "https://openrouter.ai/api/v1")
-    let chat = llm_config(env_or("LLM_PROVIDER", ""), env_or("LLM_BASE_URL", ""), env_or("LLM_MODEL", ""), env_or("LLM_API_KEY", ""))
-    let wanted = std.text.ascii_lower_str(env_or("SCORER", ""))
-    let kind = if wanted == "off" { ScorerKind.Off }
-        // A local decision server needs no key, so an explicit DECISIONS_URL also enables it.
-        else if wanted == "decisions" || (wanted.is_empty() && (!key.is_empty() || url.ends_with("/systemone"))) { ScorerKind.Decisions }
-        else if wanted == "chat" || (wanted.is_empty() && llm_ready(chat)) { ScorerKind.Chat }
-        else { ScorerKind.Off }
-    ScoringConfig {
-        kind,
-        decisions_url: url,
-        decisions_model: env_or("DECISIONS_MODEL", "typesafe/jev-1.16"),
-        decisions_key: key,
-        chat,
-        min_votes: std.num.parse_i64(env_or("SCORE_MIN_VOTES", "10")) ?? 10,
-        daily_requests: std.num.parse_i64(env_or("SCORE_DAILY_REQUESTS", "200")) ?? 200,
-        batch: std.num.clamp(std.num.parse_u64(env_or("SCORE_BATCH", "20")) ?? 20, 1, 50),
-        for_you_min: std.num.clamp(std.num.parse_i64(env_or("FOR_YOU_MIN", "60")) ?? 60, 0, 100),
-    }
+    Settings { data_dir: env_or("DATA_DIR", "/data"), public_url: public, token: env_or("API_TOKEN", "") }
 }
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
@@ -165,10 +131,12 @@ pub fn poll_all(db: Shared<Mutex<bsqlite.Database>>, s: Settings) -> Vec<PollRes
     out
 }
 
-priv fn poll_forever(db: Shared<Mutex<bsqlite.Database>>, s: Settings) needs { DiscoverNeeds, std.sys.Stdio, std.tasks.Tasks } {
+priv fn poll_forever(db: Shared<Mutex<bsqlite.Database>>, base: Settings) needs { DiscoverNeeds, std.sys.Stdio, std.tasks.Tasks } {
     // Let the server come up first.
     std.time.sleep(std.time.seconds(5))
     while true {
+        // Changes made on the Settings page apply from the next round.
+        let s = current_settings(db, base)
         // A manual "Refresh feeds" may be running: then skip this round rather than poll twice.
         let now = now_s()
         let free = Shared.with_mutex(db) { mut d => claim_job(mut d, "poll_since", now) ?? false }
@@ -236,6 +204,9 @@ priv const APP_SW: u32 = 31
 priv const APP_ICON: u32 = 32
 priv const SCORING: u32 = 18
 priv const SCORE_NOW: u32 = 19
+priv const UI_SETTINGS: u32 = 28
+priv const GET_SETTINGS: u32 = 48
+priv const PUT_SETTINGS: u32 = 49
 
 pub fn routes() -> Vec<Route> {
     [
@@ -253,6 +224,7 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Get, path: "/feeds", id: UI_FEEDS },
         Route { method: .Get, path: "/streams", id: UI_STREAMS },
         Route { method: .Get, path: "/taste", id: UI_TASTE },
+        Route { method: .Get, path: "/settings", id: UI_SETTINGS },
         Route { method: .Get, path: "/api/profile", id: PROFILE },
         Route { method: .Put, path: "/api/profile", id: SAVE_PROFILE },
         Route { method: .Post, path: "/api/profile/generate", id: GEN_PROFILE },
@@ -277,6 +249,8 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Post, path: "/api/poll", id: POLL },
         Route { method: .Get, path: "/api/scoring", id: SCORING },
         Route { method: .Post, path: "/api/scoring/run", id: SCORE_NOW },
+        Route { method: .Get, path: "/api/settings", id: GET_SETTINGS },
+        Route { method: .Put, path: "/api/settings", id: PUT_SETTINGS },
         Route { method: .Get, path: "/streams/{file}", id: SERVE_STREAM },
         Route { method: .Get, path: "/open/{id}", id: OPEN },
     ]
@@ -429,6 +403,25 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
             return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, text, by, now)? })
         }
         return http.Response.json(200, Draft { text })
+    }
+    if route == GET_SETTINGS {
+        return http.Response.json(200, config_view(Shared.with_mutex(db) { mut d => load_config(mut d)? }))
+    }
+    if route == PUT_SETTINGS {
+        let u: ConfigUpdate = body(req)?
+        let saved: Result<ConfigView, str> = Shared.with_mutex(db) { mut d =>
+            match merge_config(load_config(mut d)?, u) {
+                .Ok(c) => {
+                    save_config(mut d, c)?
+                    Result.Ok(config_view(c))
+                },
+                .Err(why) => Result.Err(why),
+            }
+        }
+        return match move saved {
+            .Ok(v) => http.Response.json(200, v),
+            .Err(why) => fail Problem { status: 400, message: why },
+        }
     }
     if route == SCORING {
         let now = now_s()
@@ -593,6 +586,8 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
     } else if route == UI_BROWSE {
         let writer = llm_ready(s.scoring.chat)
         Shared.with_mutex(db) { mut d => browse_page(mut d, writer)? }
+    } else if route == UI_SETTINGS {
+        Shared.with_mutex(db) { mut d => settings_page(mut d, s)? }
     } else if route == UI_TASTE {
         Shared.with_mutex(db) { mut d => taste_page(mut d, s, now)? }
     } else if route == UI_STREAMS {
@@ -632,12 +627,13 @@ priv fn cross_site_write(req: http.Request, s: Settings) -> bool {
     host != (req.header("Host") ?? "") && host != origin_host(s.public_url)
 }
 
-priv layer Rss(settings: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared<std.sync.Atomic<u64>>): http.WorkerHandler
+priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared<std.sync.Atomic<u64>>): http.WorkerHandler
     needs { DiscoverNeeds, std.tasks.Tasks, std.sys.Stdio }
 {
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let route = meta.route_id
         if route == HEALTH { return http.Outcome.Reply(http.Response.json(200, Health { ok: true })) }
+        let settings = current_settings(db, base)
         if cross_site_write(req, settings) { return http.Outcome.Reply(harden(error(403, "cross-site request refused"))) }
         let limited = is_slow(route)
         if limited {

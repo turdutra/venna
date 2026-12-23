@@ -115,6 +115,10 @@ document.addEventListener('submit', async e=>{
         const u=document.createElement('span');u.className='u';u.textContent=`${s.why} (${s.feed.items} items)`;const sb=document.createElement('button');sb.textContent='Subscribe';sb.dataset.act='sub';sb.dataset.url=s.feed.url;
         row.append(t,u,sb);box.appendChild(row)}}
     finally{btn.disabled=false;btn.textContent='Suggest feeds'}}
+  if(f.id==='settingsform'){e.preventDefault();const c={};
+    for(const el of f.querySelectorAll('[data-cfg]'))c[el.name]=el.value;
+    await api('PUT','/api/settings',{config:c,clear_llm_api_key:f.clear_llm_api_key.checked,clear_decisions_api_key:f.clear_decisions_api_key.checked});
+    location.reload()}
   if(f.id==='streamform'){e.preventDefault();
     const ids=[...f.querySelectorAll('input[name=feed]:checked')].map(c=>+c.value);
     await api('POST','/api/streams',{name:f.name.value,feed_ids:ids,include:f.include.value,exclude:f.exclude.value});location.reload()}
@@ -141,7 +145,7 @@ priv fn page_start(mut b: http.HtmlBuf, title: str, tab: str, search: str) {
     b.raw("<title>")
     b.text(title)
     b.raw("</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><header><a href=\"/\" class=\"brand\"><img src=\"/icons/logo.png\" alt=\"\" width=\"26\" height=\"26\">Venna</a><nav>")
-    for (key, label, href) in [("read", "Read", "/"), ("feeds", "Feeds", "/feeds"), ("streams", "Streams", "/streams"), ("browse", "Browse", "/browse"), ("taste", "Taste", "/taste")] {
+    for (key, label, href) in [("read", "Read", "/"), ("feeds", "Feeds", "/feeds"), ("streams", "Streams", "/streams"), ("browse", "Browse", "/browse"), ("taste", "Taste", "/taste"), ("settings", "Settings", "/settings")] {
         b.raw("<a href=\"")
         b.raw(href)
         b.raw(if key == tab { "\" class=\"on\">" } else { "\">" })
@@ -473,7 +477,7 @@ pub fn taste_page(mut db: bsqlite.Database, s: Settings, now: i64) -> http.SafeH
     b.text(p.text)
     b.raw("</textarea><div class=\"bar\" style=\"margin-top:8px\"><button data-act=\"saveprofile\">Save</button>")
     if st.writer.is_empty() {
-        b.raw("<span class=\"muted\">Set LLM_PROVIDER / LLM_MODEL to let an LLM write it.</span>")
+        b.raw("<span class=\"muted\">Set up an LLM in <a href=\"/settings\">Settings</a> to let it write the profile.</span>")
     } else {
         b.raw("<button data-act=\"genprofile\">")
         b.text("Generate from my ${st.votes} votes (${st.writer})")
@@ -481,7 +485,7 @@ pub fn taste_page(mut db: bsqlite.Database, s: Settings, now: i64) -> http.SafeH
     }
     b.raw("</div></div><div class=\"card\"><b>Scoring</b><div class=\"meta\">")
     if st.scorer == "off" {
-        b.text("Off. Set DECISIONS_API_KEY (decision models via OpenRouter), DECISIONS_URL (a local /v1/systemone server) or LLM_PROVIDER/LLM_MODEL with SCORER=chat.")
+        b.raw("Off. Set up a decision model or an LLM in <a href=\"/settings\">Settings</a>.")
     } else {
         b.text("Judge: ${st.scorer} · ${st.model} · ${st.requests_today}/${st.daily_requests} requests today · last round scored ${st.scored_last_round} · For you ≥ ${st.for_you_min}%")
     }
@@ -492,6 +496,100 @@ pub fn taste_page(mut db: bsqlite.Database, s: Settings, now: i64) -> http.SafeH
         b.raw("</div>")
     }
     if st.scorer != "off" && !st.profile_empty { b.raw("<div class=\"bar\" style=\"margin-top:8px\"><button data-act=\"scorenow\">Score new items now</button></div>") }
+    b.raw("</div></main>")
+    page_end(mut b)
+    b.finish()
+}
+
+priv fn cfg_input(mut b: http.HtmlBuf, name: str, label: str, value: str, placeholder: str, help: str) {
+    b.raw("<p><label>")
+    b.text(label)
+    b.raw("<br><input data-cfg style=\"width:100%\"")
+    let _ = b.attr("name", name)
+    let _ = b.attr("value", value)
+    let _ = b.attr("placeholder", placeholder)
+    b.raw("></label>")
+    if !help.is_empty() {
+        b.raw("<br><span class=\"muted\">")
+        b.text(help)
+        b.raw("</span>")
+    }
+    b.raw("</p>")
+}
+
+/// A key field: never filled in; typing replaces the stored key, the box clears it.
+priv fn cfg_secret(mut b: http.HtmlBuf, name: str, label: str, has: bool) {
+    b.raw("<p><label>")
+    b.text(label)
+    b.raw("<br><input data-cfg type=\"password\" autocomplete=\"off\" style=\"width:100%\"")
+    let _ = b.attr("name", name)
+    let _ = b.attr("placeholder", if has { "A key is saved; type a new one to replace it (needed again if the provider or URL changes)" } else { "No key saved" })
+    b.raw("></label>")
+    if has {
+        b.raw("<br><label class=\"muted\"><input type=\"checkbox\"")
+        let _ = b.attr("name", "clear_$name")
+        b.raw("> Remove the saved key</label>")
+    } else {
+        b.raw("<input type=\"checkbox\" hidden")
+        let _ = b.attr("name", "clear_$name")
+        b.raw(">")
+    }
+    b.raw("</p>")
+}
+
+priv fn cfg_select(mut b: http.HtmlBuf, name: str, label: str, value: str, options: [(str, str)], help: str) {
+    b.raw("<p><label>")
+    b.text(label)
+    b.raw("<br><select data-cfg")
+    let _ = b.attr("name", name)
+    b.raw(">")
+    for (v, text) in options {
+        b.raw("<option")
+        let _ = b.attr("value", v)
+        if v == value { b.raw(" selected") }
+        b.raw(">")
+        b.text(text)
+        b.raw("</option>")
+    }
+    b.raw("</select></label>")
+    if !help.is_empty() {
+        b.raw("<br><span class=\"muted\">")
+        b.text(help)
+        b.raw("</span>")
+    }
+    b.raw("</p>")
+}
+
+/// `/settings`: everything but the address and the token (those come from the environment).
+pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+    let v = config_view(load_config(mut db)?)
+    let c = v.config
+    let b = http.HtmlBuf.with_capacity(16_000)
+    page_start(mut b, "Settings · Venna", "settings", "")
+    b.raw("<main style=\"max-width:760px;margin:0 auto\"><form id=\"settingsform\">")
+    b.raw("<div class=\"card\"><h2 style=\"margin-top:0\">Feeds</h2><p class=\"muted\">Empty fields use the default shown. Changes apply from the next poll round.</p>")
+    cfg_input(mut b, "poll_minutes", "Poll every (minutes)", c.poll_minutes, "30", "At least 5.")
+    cfg_input(mut b, "keep_days", "Keep read items (days)", c.keep_days, "60", "")
+    cfg_input(mut b, "keep_unread_days", "Keep unread items (days)", c.keep_unread_days, "30", "Saved and voted items, and items a feed still lists, are always kept.")
+    cfg_input(mut b, "max_items_per_feed", "At most this many items per feed", c.max_items_per_feed, "1000", "")
+    b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">LLM</h2><p class=\"muted\">Writes your taste profile and suggests feeds.</p>")
+    cfg_select(mut b, "llm_provider", "Provider", c.llm_provider,
+        [("", "None"), ("deepseek", "DeepSeek"), ("anthropic", "Anthropic"), ("openai", "OpenAI"), ("ollama", "Ollama or another OpenAI-compatible server")], "")
+    cfg_input(mut b, "llm_model", "Model", c.llm_model, "provider default (deepseek-chat, claude-haiku-5-5)", "Required for OpenAI and Ollama.")
+    cfg_input(mut b, "llm_base_url", "Base URL", c.llm_base_url, "provider default", "Only for Ollama or another server, e.g. http://192.168.1.20:11434/v1")
+    cfg_secret(mut b, "llm_api_key", "API key", v.has_llm_api_key)
+    b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">Judge</h2><p class=\"muted\">Scores new items against your taste profile for the For you view.</p>")
+    cfg_select(mut b, "scorer", "Judge", c.scorer,
+        [("", "Automatic: a decision model if one is set up, else the LLM"), ("decisions", "Decision model"), ("chat", "The LLM above"), ("off", "Off")], "")
+    cfg_input(mut b, "decisions_model", "Decision model", c.decisions_model, "typesafe/jev-1.16", "")
+    cfg_input(mut b, "decisions_url", "Decision API URL", c.decisions_url, "https://openrouter.ai/api/v1", "Change it for a self-hosted server, e.g. http://192.168.1.20:8080/v1/systemone")
+    cfg_secret(mut b, "decisions_api_key", "Decision API key (OpenRouter)", v.has_decisions_api_key)
+    cfg_input(mut b, "for_you_min", "For you: items scoring at least (%)", c.for_you_min, "60", "")
+    cfg_input(mut b, "score_min_votes", "Votes needed before the LLM writes a profile", c.score_min_votes, "10", "")
+    cfg_input(mut b, "score_daily_requests", "Judge requests per day, at most", c.score_daily_requests, "200", "")
+    b.raw("</div><div class=\"bar\"><button>Save</button></div></form>")
+    b.raw("<div class=\"card muted\">")
+    b.text("Set in the container: address ${s.public_url}; token ${if s.token.is_empty() { "not set (the app is open to anyone who can reach it)" } else { "set" }}.")
     b.raw("</div></main>")
     page_end(mut b)
     b.finish()

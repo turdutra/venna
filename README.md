@@ -40,12 +40,13 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
 
 ```sh
 cp compose.example.yml compose.yml
-cp .env.example .env        # set PUBLIC_URL and API_TOKEN at least
+cp .env.example .env        # set PUBLIC_URL and API_TOKEN
 docker compose up -d
 ```
 
 Then open `PUBLIC_URL` and log in with the token. Step-by-step instructions (TrueNAS, HTTPS, Homarr) are in
-[docs/deploy.md](docs/deploy.md). All settings are listed in [.env.example](.env.example).
+[docs/deploy.md](docs/deploy.md). Everything else (polling, retention, the LLM, the judge) is set in the
+web UI under Settings.
 
 The image is built by GitHub Actions on every push to `main` and weekly: `ghcr.io/turdutra/venna:latest`.
 
@@ -57,7 +58,7 @@ You need Blood 0.0.20 and Clang.
 blood pkg fetch
 blood check && blood test
 blood build venna.main -o venna
-./venna serve                         # settings from the environment, see .env.example
+PUBLIC_URL=http://localhost:8080 API_TOKEN=dev DATA_DIR=./data ./venna serve
 ./venna read https://example.com/feed # print a feed in the terminal
 ```
 

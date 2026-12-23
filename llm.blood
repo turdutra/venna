@@ -19,7 +19,7 @@ pub struct LlmError { pub detail: str }
 
 pub fn llm_ready(c: LlmConfig) -> bool { !(c.provider is .None) && !c.model.is_empty() && !c.base_url.is_empty() }
 
-/// Settings from LLM_PROVIDER (openai | deepseek | anthropic | ollama), LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.
+/// LLM settings from the Settings page: provider (openai | deepseek | anthropic | ollama), base URL, model, key.
 pub fn llm_config(provider: str, base_url: str, model: str, key: str) -> LlmConfig {
     let p = std.text.ascii_lower_str(provider.trim())
     let c = if p == "anthropic" {
@@ -71,7 +71,7 @@ priv fn header(move r: http.ClientRequest, name: str, value: str) -> http.Client
 
 /// Ask once; returns the model's text.
 pub fn llm_ask(c: LlmConfig, system: str, user: str) -> str needs { http.Client } fails { LlmError } {
-    if !llm_ready(c) { fail LlmError { detail: "no LLM configured (set LLM_PROVIDER and LLM_MODEL)" } }
+    if !llm_ready(c) { fail LlmError { detail: "no LLM set up: choose one in Settings" } }
     let timeout = http.ClientTimeout { total_ms: c.timeout_ms, headers_ms: c.timeout_ms }
     let anthropic = c.provider is .Anthropic
     let url = if anthropic { "${c.base_url}/v1/messages" } else { "${c.base_url}/chat/completions" }

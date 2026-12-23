@@ -1,0 +1,68 @@
+namespace venna
+
+test "settings: defaults, numbers, scorer choice" {
+    let base = Settings { data_dir: "/data", public_url: "https://v.test", token: "t" }
+    let s = apply_config(base, Config {})
+    assert s.poll_minutes == 30 && s.keep_days == 60 && s.keep_unread_days == 30 && s.max_items_per_feed == 1000
+    assert s.scoring.kind is .Off
+    assert s.scoring.decisions_model == "typesafe/jev-1.16" && s.scoring.for_you_min == 60
+    assert s.public_url == "https://v.test" && s.token == "t"
+    // Too-small values are raised to the minimum; a For you threshold is at most 100.
+    let t = apply_config(base, Config { poll_minutes: "1", for_you_min: "250" })
+    assert t.poll_minutes == 5 && t.scoring.for_you_min == 100
+    // A decision key picks the decision model; an LLM alone picks chat; "off" wins.
+    assert apply_config(base, Config { decisions_api_key: "k" }).scoring.kind is .Decisions
+    assert apply_config(base, Config { decisions_url: "http://10.0.0.2:8080/v1/systemone" }).scoring.kind is .Decisions
+    assert apply_config(base, Config { llm_provider: "deepseek", llm_api_key: "k" }).scoring.kind is .Chat
+    assert apply_config(base, Config { llm_provider: "deepseek", decisions_api_key: "k", scorer: "off" }).scoring.kind is .Off
+}
+
+test "settings: saves are checked, keys kept unless replaced or cleared" {
+    let old = Config { llm_provider: "deepseek", llm_api_key: "secret-1", decisions_api_key: "secret-2" }
+    // Empty key fields keep the saved keys.
+    let kept = merge_config(old, ConfigUpdate { config: Config { llm_provider: " DeepSeek ", poll_minutes: " 15 " } })
+    assert kept is .Ok(c) && c.llm_api_key == "secret-1" && c.decisions_api_key == "secret-2" && c.llm_provider == "deepseek" && c.poll_minutes == "15"
+    let replaced = merge_config(old, ConfigUpdate { config: Config { llm_api_key: "secret-3" }, clear_decisions_api_key: true })
+    assert replaced is .Ok(c) && c.llm_api_key == "secret-3" && c.decisions_api_key.is_empty()
+    // A new provider or URL drops the saved key unless a key is typed with it.
+    let moved = merge_config(old, ConfigUpdate { config: Config { llm_provider: "deepseek", llm_base_url: "https://evil.test", decisions_url: "https://evil.test/v1" } })
+    assert moved is .Ok(c) && c.llm_api_key.is_empty() && c.decisions_api_key.is_empty()
+    let retyped = merge_config(old, ConfigUpdate { config: Config { llm_provider: "anthropic", llm_api_key: "secret-4" } })
+    assert retyped is .Ok(c) && c.llm_api_key == "secret-4" && c.decisions_api_key == "secret-2"
+    // The view never carries the keys.
+    let v = config_view(old)
+    assert v.config.llm_api_key.is_empty() && v.config.decisions_api_key.is_empty() && v.has_llm_api_key && v.has_decisions_api_key
+    assert !std.json.encode(v).contains("secret")
+    // Bad values are refused.
+    assert merge_config(old, ConfigUpdate { config: Config { keep_days: "a week" } }) is .Err(_)
+    assert merge_config(old, ConfigUpdate { config: Config { keep_days: "-1" } }) is .Err(_)
+    assert merge_config(old, ConfigUpdate { config: Config { llm_provider: "gemini" } }) is .Err(_)
+    assert merge_config(old, ConfigUpdate { config: Config { scorer: "maybe" } }) is .Err(_)
+    assert merge_config(old, ConfigUpdate { config: Config { decisions_url: "file:///etc/passwd" } }) is .Err(_)
+    assert merge_config(old, ConfigUpdate { config: Config { llm_model: "a\nb" } }) is .Err(_)
+}
+
+fn config_round_trip(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    assert load_config(mut db)? == Config {}
+    let c = Config { poll_minutes: "15", llm_provider: "anthropic", llm_api_key: "k" }
+    save_config(mut db, c)?
+    assert load_config(mut db)? == c
+    // A row a future version wrote in another shape falls back to the defaults.
+    meta_set(mut db, "config", "not json")?
+    assert load_config(mut db)? == Config {}
+}
+
+test "settings: stored in the database" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna")?
+        let path = std.path.join(dir.path(), "rss.db")
+        let outcome = try {
+            let db = open_store(path)?
+            let r = try config_round_trip(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        outcome?
+    }
+}

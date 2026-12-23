@@ -94,7 +94,7 @@ pub fn write_profile(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig) -> s
     if votes.len().to_i64() < c.min_votes {
         fail ScoreError { detail: "only ${votes.len()} votes; vote on at least ${c.min_votes} items first (or write the profile yourself)" }
     }
-    if !llm_ready(c.chat) { fail ScoreError { detail: "no profile writer configured: set LLM_PROVIDER and LLM_MODEL" } }
+    if !llm_ready(c.chat) { fail ScoreError { detail: "no LLM set up to write the profile: choose one in Settings" } }
     let answer = try { llm_ask(c.chat, WRITER_SYSTEM, writer_prompt(votes, current))? } catch {
         LlmError { detail } => fail ScoreError { detail },
     }

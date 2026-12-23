@@ -1,24 +1,23 @@
-# Venna: copy to compose.yml next to a .env made from .env.example, then `docker compose up -d`.
-# Optional extras start only when asked for:
-#   docker compose --profile rsshub up -d      feeds for sites without RSS (RSSHub)
-#   docker compose --profile gpu up -d         local decision model (Kev-4B) on an NVIDIA GPU
-# The extras are not tested with Venna yet; see docs/deploy.md.
+# Venna: paste as a Dockhand stack (or a TrueNAS custom app), or save as compose.yml and `docker compose up -d`.
+# Set PUBLIC_URL and API_TOKEN in the stack's env (or a .env next to this file). Everything else
+# (polling, retention, the LLM, the judge) is set in the web UI under Settings.
+# Before the first start: a dataset owned by 568:568, mode 700 (docs/deploy.md, step 1).
 
 services:
   venna:
     image: ghcr.io/turdutra/venna:latest
     container_name: venna
     restart: unless-stopped
-    env_file: .env
-    environment:
-      DATA_DIR: /data
-      PORT: "8080"
     ports:
-      - "${VENNA_PORT:-8095}:8080"
+      - "${VENNA_PORT:-8095}:8080" # LAN only: put HTTPS in front with Tailscale serve or NPM
     volumes:
-      # A dataset owned by uid/gid 568 (TrueNAS "apps"), mode 700. Holds venna.db and venna.db-wal;
-      # a dataset snapshot covers both.
+      # Holds venna.db and venna.db-wal (feeds, items and settings); snapshot the dataset to back up both.
       - ${VENNA_DATA:-/mnt/tank/apps/venna}:/data
+    environment:
+      # How phones and Homarr reach Venna, e.g. https://venna.<tailnet>.ts.net
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      # The login password and API token. Make one with: openssl rand -hex 24
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN}
     # Hardening: nothing but /data and /tmp is writable, no privileges, bounded resources.
     read_only: true
     tmpfs: [/tmp]
@@ -26,35 +25,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     pids_limit: 200
-
-  rsshub:
-    profiles: [rsshub]
-    image: diygod/rsshub:2026-12-09
-    container_name: venna-rsshub
-    restart: unless-stopped
-    environment:
-      NODE_ENV: production
-      CACHE_TYPE: memory
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 1g
-    # No published port: Venna reaches it as http://rsshub:1200/<route> (subscribe to that URL in Venna).
-
-  llama:
-    profiles: [gpu]
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13409
-    container_name: venna-llama
-    restart: unless-stopped
-    # Kev-4B, an open decision model; Q8_0 is about 4.5 GB of VRAM. If the GPU is shared (e.g. with
-    # Jellyfin transcoding), pick a smaller quantization. Then set in .env:
-    #   DECISIONS_URL=http://llama:8080/v1/systemone   DECISIONS_MODEL=kev-4b
-    command: ["-hf", "ggml-org/Kev-4B-GGUF:Q8_0", "--host", "0.0.0.0", "--port", "8080", "-ngl", "999"]
-    volumes:
-      - ${LLAMA_CACHE:-/mnt/tank/apps/venna-llama}:/root/.cache/llama.cpp
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+    labels:
+      # Only needed if Watchtower runs with --label-enable (WATCHTOWER_LABEL_ENABLE=true).
+      com.centurylinklabs.watchtower.enable: "true"

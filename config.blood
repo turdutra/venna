@@ -1,0 +1,152 @@
+/// Settings chosen in the web UI (/settings), kept in the database. Only what the container needs
+/// before it can serve (PUBLIC_URL, API_TOKEN, DATA_DIR, PORT) comes from the environment.
+namespace venna
+
+/// What the Settings page stores, as typed: an empty field means "use the default".
+@derive(Eq, Show, std.Json)
+pub struct Config {
+    pub poll_minutes: str = ""
+    pub keep_days: str = ""
+    pub keep_unread_days: str = ""
+    pub max_items_per_feed: str = ""
+    /// openai | deepseek | anthropic | ollama, or empty (no LLM).
+    pub llm_provider: str = ""
+    pub llm_model: str = ""
+    pub llm_base_url: str = ""
+    pub llm_api_key: str = ""
+    /// decisions | chat | off, or empty (pick from what is configured).
+    pub scorer: str = ""
+    pub decisions_url: str = ""
+    pub decisions_model: str = ""
+    pub decisions_api_key: str = ""
+    pub score_min_votes: str = ""
+    pub score_daily_requests: str = ""
+    pub for_you_min: str = ""
+}
+
+/// A save from the Settings page. An empty key keeps the stored one (while its provider and URL stay
+/// the same); `clear_*` removes it.
+@derive(Eq, Show, std.Json)
+pub struct ConfigUpdate {
+    pub config: Config = Config {}
+    pub clear_llm_api_key: bool = false
+    pub clear_decisions_api_key: bool = false
+}
+
+/// What the page and GET /api/settings see: keys are never sent back, only whether one is set.
+@derive(Eq, Show, std.Json)
+pub struct ConfigView {
+    pub config: Config
+    pub has_llm_api_key: bool
+    pub has_decisions_api_key: bool
+}
+
+priv const CONFIG_KEY: str = "config"
+
+pub fn load_config(mut d: bsqlite.Database) -> Config needs { std.sys.Fs } fails { StoreError } {
+    let raw = meta_get(mut d, CONFIG_KEY)?
+    if raw.is_empty() { return Config {} }
+    // A row this version cannot read falls back to the defaults rather than stopping the app.
+    std.json.decode<Config>(raw) catch { _ => Config {} }
+}
+
+pub fn config_view(c: Config) -> ConfigView {
+    let shown = c.clone()
+    shown.llm_api_key = ""
+    shown.decisions_api_key = ""
+    ConfigView { config: shown, has_llm_api_key: !c.llm_api_key.is_empty(), has_decisions_api_key: !c.decisions_api_key.is_empty() }
+}
+
+/// Checks a save and merges it with the stored keys; returns the new config or why it was refused.
+pub fn merge_config(old: Config, u: ConfigUpdate) -> Result<Config, str> {
+    let c = u.config
+    let out = Config {
+        poll_minutes: c.poll_minutes.trim(), keep_days: c.keep_days.trim(), keep_unread_days: c.keep_unread_days.trim(),
+        max_items_per_feed: c.max_items_per_feed.trim(), llm_provider: std.text.ascii_lower_str(c.llm_provider.trim()),
+        llm_model: c.llm_model.trim(), llm_base_url: c.llm_base_url.trim(), llm_api_key: c.llm_api_key.trim(),
+        scorer: std.text.ascii_lower_str(c.scorer.trim()), decisions_url: c.decisions_url.trim(),
+        decisions_model: c.decisions_model.trim(), decisions_api_key: c.decisions_api_key.trim(),
+        score_min_votes: c.score_min_votes.trim(), score_daily_requests: c.score_daily_requests.trim(),
+        for_you_min: c.for_you_min.trim(),
+    }
+    let numbers = [("poll_minutes", out.poll_minutes.clone()), ("keep_days", out.keep_days.clone()),
+        ("keep_unread_days", out.keep_unread_days.clone()), ("max_items_per_feed", out.max_items_per_feed.clone()),
+        ("score_min_votes", out.score_min_votes.clone()), ("score_daily_requests", out.score_daily_requests.clone()),
+        ("for_you_min", out.for_you_min.clone())]
+    for (name, v) in numbers {
+        let n: Option<u64> = try std.num.parse_u64(v)
+        if !v.is_empty() && n is .None { return .Err("$name must be a whole number") }
+    }
+    let p = out.llm_provider.clone()
+    if !(p.is_empty() || p == "openai" || p == "deepseek" || p == "anthropic" || p == "ollama") {
+        return .Err("llm_provider must be openai, deepseek, anthropic or ollama")
+    }
+    let k = out.scorer.clone()
+    if !(k.is_empty() || k == "decisions" || k == "chat" || k == "off") { return .Err("scorer must be decisions, chat or off") }
+    for (name, v) in [("llm_base_url", out.llm_base_url.clone()), ("decisions_url", out.decisions_url.clone())] {
+        if !v.is_empty() && !is_url(v) { return .Err("$name must start with http:// or https://") }
+    }
+    for v in [out.llm_model.clone(), out.llm_base_url.clone(), out.llm_api_key.clone(), out.decisions_url.clone(),
+              out.decisions_model.clone(), out.decisions_api_key.clone()] {
+        if v.len() > 2000 || v.contains("\n") || v.contains("\r") { return .Err("values must be single lines under 2000 characters") }
+    }
+    // A saved key goes only where it went before: pointing the provider or URL elsewhere needs the key
+    // typed again, so whoever holds the token cannot redirect a saved key to a server of their own.
+    let same_llm = out.llm_provider == old.llm_provider && out.llm_base_url == old.llm_base_url
+    let same_decisions = out.decisions_url == old.decisions_url
+    if u.clear_llm_api_key { out.llm_api_key = "" }
+    else if out.llm_api_key.is_empty() && same_llm { out.llm_api_key = old.llm_api_key.clone() }
+    if u.clear_decisions_api_key { out.decisions_api_key = "" }
+    else if out.decisions_api_key.is_empty() && same_decisions { out.decisions_api_key = old.decisions_api_key.clone() }
+    .Ok(out)
+}
+
+pub fn save_config(mut d: bsqlite.Database, c: Config) needs { std.sys.Fs } fails { StoreError } {
+    meta_set(mut d, CONFIG_KEY, std.json.encode(c))?
+}
+
+priv fn or_default(v: str, fallback: str) -> str { if v.trim().is_empty() { fallback.clone() } else { v.trim() } }
+
+/// The settings in effect: `base` (from the environment) with the stored config applied.
+pub fn apply_config(base: Settings, c: Config) -> Settings {
+    Settings {
+        data_dir: base.data_dir.clone(),
+        public_url: base.public_url.clone(),
+        token: base.token.clone(),
+        open_secret: base.open_secret.clone(),
+        poll_minutes: std.num.max(std.num.parse_u64(or_default(c.poll_minutes, "30")) ?? 30, 5),
+        keep_days: std.num.max(std.num.parse_u64(or_default(c.keep_days, "60")) ?? 60, 1),
+        keep_unread_days: std.num.max(std.num.parse_u64(or_default(c.keep_unread_days, "30")) ?? 30, 1),
+        max_items_per_feed: std.num.max(std.num.parse_u64(or_default(c.max_items_per_feed, "1000")) ?? 1000, 10),
+        scoring: scoring_config(c),
+    }
+}
+
+/// Scorer: decisions when a decision key or URL is set, else chat when an LLM is set, unless
+/// `scorer` says otherwise.
+pub fn scoring_config(c: Config) -> ScoringConfig {
+    let url = or_default(c.decisions_url, "https://openrouter.ai/api/v1")
+    let chat = llm_config(c.llm_provider, c.llm_base_url, c.llm_model, c.llm_api_key)
+    let wanted = c.scorer.trim()
+    let kind = if wanted == "off" { ScorerKind.Off }
+        // A local decision server needs no key, so an explicit decision URL also enables it.
+        else if wanted == "decisions" || (wanted.is_empty() && (!c.decisions_api_key.is_empty() || !c.decisions_url.trim().is_empty())) { ScorerKind.Decisions }
+        else if wanted == "chat" || (wanted.is_empty() && llm_ready(chat)) { ScorerKind.Chat }
+        else { ScorerKind.Off }
+    ScoringConfig {
+        kind,
+        decisions_url: url,
+        decisions_model: or_default(c.decisions_model, "typesafe/jev-1.16"),
+        decisions_key: c.decisions_api_key.trim(),
+        chat,
+        min_votes: (std.num.parse_u64(or_default(c.score_min_votes, "10")) ?? 10).to_i64(),
+        daily_requests: (std.num.parse_u64(or_default(c.score_daily_requests, "200")) ?? 200).to_i64(),
+        for_you_min: std.num.min(std.num.parse_u64(or_default(c.for_you_min, "60")) ?? 60, 100).to_i64(),
+    }
+}
+
+/// The settings for one request or poll round.
+pub fn current_settings(db: Shared<Mutex<bsqlite.Database>>, base: Settings) -> Settings needs { std.sys.Fs } {
+    let c = Shared.with_mutex(db) { mut d => load_config(mut d) ?? Config {} }
+    apply_config(base, c)
+}

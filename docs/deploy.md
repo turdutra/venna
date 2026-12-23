@@ -31,14 +31,17 @@ snapshot task on this dataset (a snapshot holds both files consistently; copying
 
 ## 2. The stack
 
-Dockhand: new stack `venna`, paste `compose.example.yml`, and create its `.env` from `.env.example`:
+Dockhand: new stack `venna`, paste `compose.example.yml`, and set these in the stack's env editor
+(or a `.env` next to it, from `.env.example`). The stack refuses to start without the first two:
 
 - `PUBLIC_URL`: the address phones and Homarr use (see step 3).
 - `API_TOKEN`: make one in the TrueNAS shell with `openssl rand -hex 24`. Keep it in Dockhand's env, not in notes.
-  Venna refuses to start with the example value `change-me`, and logs a warning when the token is empty
-  (then the UI and API are open to anyone who can reach the port).
+  It is also the login password. Venna refuses to start with the example value `change-me`.
 - `VENNA_DATA=/mnt/tank/apps/venna`, `VENNA_PORT` a free port (default 8095).
-- LLM and scoring settings are optional; leave them empty to start.
+
+Everything else is set later in the web UI under **Settings**: how often feeds are polled, how long items are
+kept, the LLM that writes your taste profile, and the judge for "For you". Settings are kept in the database
+(so dataset snapshots cover them, API keys included) and apply without a restart.
 
 Check it (TrueNAS shell):
 
@@ -78,14 +81,6 @@ and save it as with the other custom widgets (`scripts/widget.py`), using:
 
 Alternatively, Homarr's built-in RSS widget can show any stream: `PUBLIC_URL/streams/<name>.rss`
 (opening items still marks them read in Venna).
-
-## 5. Optional extras
-
-- `docker compose --profile rsshub up -d`: RSSHub, for sites without feeds. Subscribe in Venna to
-  `http://rsshub:1200/<route>` (routes: docs.rsshub.app).
-- `docker compose --profile gpu up -d`: Kev-4B on the NVIDIA GPU (~4.5 GB VRAM at Q8_0; the GTX 1660 has 6 GB
-  and may be shared with Jellyfin). Then set `DECISIONS_URL=http://llama:8080/v1/systemone` and
-  `DECISIONS_MODEL=kev-4b`. **Untested so far.**
 
 ## Rolling back
 
