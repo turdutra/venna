@@ -74,7 +74,9 @@ test "account: device cookies and host names" {
         let d = device_value(secret) ?? ""
         assert device_ok(secret, d)
         assert !device_ok("other", d) && !device_ok(secret, "") && !device_ok(secret, "abc.def")
-        assert !device_ok(secret, "${std.text.from_utf8_lossy(d[0..31])}0.${std.text.from_utf8_lossy(d[33..d.len()])}")
+        // Change the id's last character (always to a different one): the signature no longer fits.
+        let other = if d.byte(31) == 48u8 { "1" } else { "0" }
+        assert !device_ok(secret, "${std.text.from_utf8_lossy(d[0..31])}$other.${std.text.from_utf8_lossy(d[33..d.len()])}")
     }
     let pub_url = "https://rss.example.top"
     assert host_allowed("rss.example.top", pub_url) && host_allowed("RSS.example.top:443", pub_url)
