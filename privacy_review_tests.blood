@@ -1,0 +1,52 @@
+namespace venna
+
+test "privacy: review findings stay fixed" {
+    let gl = secret_parts("https://gitlab.com/u.atom?feed_token=wJzr_sKq-ab7xY_mPq9Z")
+    assert gl == ["wJzr_sKq-ab7xY_mPq9Z"]
+    assert secret_parts("https://x.test/rss?token=Zm9vYmFy/YmF6cXV4+cQ==").contains("YmF6cXV4")
+    let sub = secret_parts("https://api.substack.com/feed/podcast/1/private/3f2a8c1e-9b7d-4c6e-a1f2-0e9d8c7b6a5f.rss")
+    assert redact("https://x.test/3f2a8c1e-9b7d-4c6e-a1f2-0e9d8c7b6a5f/ep.mp3", sub) == "https://x.test/[private]/ep.mp3"
+    assert redact("t=Zm9vYmFyYmF6==", secret_parts("https://x.test/rss?token=Zm9vYmFyYmF6%3D%3D")) == "t=[private]=="
+    assert redact("{\"id\":12345,\"read\":true}", secret_parts("https://x.test/rss?sid=1234&key=true")) == "{\"id\":12345,\"read\":true}"
+    assert redact("pw arthur2026secret", secret_parts("https://arthur:arthur2026secret@x.test/feed")) == "pw [private]"
+    assert feed_host("https://arthur:pa(ss)&w0rd@x.test/feed") == "x.test"
+    assert hide_urls("HTTP 403 from https://u:p@x.test/m/7Gq2?u=9 now") == "HTTP 403 from [link · x.test] now"
+    let parts = secret_parts("https://x.test/rss?auth=Zx9kQ2mP7vL4nR8tW1yB")
+    assert clean_links("<a href=\"https://c.test/2.mp3?a=1&amp;Signature=Kx81-s&amp;b=2\">x</a>", parts) == "<a href=\"https://c.test/2.mp3?a=1&amp;b=2\">x</a>"
+    let page = parse_html("<div class=\"x\"><ul><li><p><a href=\"/1\">t</a></p></li></ul></div><a href=\"/2\">u</a>")
+    let good: Vec<str> = [".x a", ".x ul li a", ".x > ul a", "ul > li a", "div li > p > a", "li a"]
+    for s in good {
+        match parse_selector(s) { .Ok(q) => { assert html_select(page, 0, q, 9).len() == 1 }, .Err(_) => { assert false } }
+    }
+    match parse_selector(".y ul a, .x > li a, p > li a") { .Ok(q) => { assert html_select(page, 0, q, 9).is_empty() }, .Err(_) => { assert false } }
+    let public: Vec<str> = []
+    assert agent_link("https://i.guim.test/a.jpg?width=140&s=3305b0499dde39910b8787fb0456e6b0", public).ends_with("s=3305b0499dde39910b8787fb0456e6b0")
+}
+
+test "privacy: private feeds (auto, yes, no)" {
+    // Auto: anything that could hold a key counts.
+    assert looks_private("https://x.test/rss?u=9f3k2")
+    assert looks_private("https://x.test/feed/k7Gq2xP9aB/")
+    assert looks_private("https://u:p@x.test/feed")
+    assert looks_private("https://www.youtube.com/feeds/videos.xml?channel_id=UCKubKoe1CBw")
+    assert !looks_private("https://www.theguardian.com/science/rss")
+    assert !looks_private("https://blog.test/2026/12/24/some-title/feed/")
+    assert !looks_private("https://x.test/rss2.xml")
+    assert feed_is_private("https://x.test/rss", FeedOptions { private: "yes" })
+    assert !feed_is_private("https://x.test/rss?u=9f3k2", FeedOptions { private: "no" })
+    // A private feed's guard: no links for agents, every query value and key-like piece redacted.
+    let g = guard_parts("https://x.test/feed/k7Gq2xP9aB/?u=9f3k2&lang=english", true)
+    assert g.contains(PRIVATE_FEED) && g.contains("u=9f3k2") && g.contains("k7Gq2xP9aB") && g.contains("english")
+    assert agent_link("https://x.test/ep/1", g).is_empty()
+    assert redact("see x.test/feed/k7Gq2xP9aB/?u=9f3k2", guard_secrets(g)) == "see x.test/feed/[private]/?[private]"
+    assert !guard_secrets(g).contains(PRIVATE_FEED)
+    // Short values are only replaced with their name: JSON stays valid.
+    assert redact("{\"read\":true,\"id\":9}", guard_secrets(guard_parts("https://x.test/rss?key=true&p=9", true))) == "{\"read\":true,\"id\":9}"
+    // Marked public: only what looks like a credential is guarded.
+    assert guard_parts("https://x.test/rss?u=9f3k2", false).is_empty()
+    let rows: Vec<ItemRow> = [ItemRow { id: 1, feed_id: 3, feed_title: "p", title: "t", link: "https://x.test/ep/1", summary: "at https://x.test/ep/1.mp3 now", published: 0, read: false, starred: false, vote: 0, score: -1, image: "https://x.test/i.jpg" }]
+    let guards: Map<i64, Vec<str>> = Map.new()
+    guards.insert(3, g)
+    let out = agent_rows(rows, guards)
+    assert out[0].link.is_empty() && out[0].image.is_empty() && out[0].summary == "at [private] now"
+}

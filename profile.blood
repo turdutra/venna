@@ -1,5 +1,7 @@
 /// The taste profile: a short text describing what the reader likes and dislikes. It is the only
-/// context the judge model gets. An LLM writes it from all votes on request; the reader can edit it.
+/// context the judge model gets. An LLM writes it from votes on request; the reader can edit it.
+/// There is a general profile (stream 0, from all votes) and optionally one per stream (from the
+/// votes on items of that stream's feeds): what you like in one stream says nothing about another.
 namespace venna
 
 /// Votes of each kind the writer reads.
@@ -18,6 +20,15 @@ pub struct Profile {
 }
 
 pub fn load_profile(mut db: bsqlite.Database) -> Profile needs { std.sys.Fs } fails { StoreError } {
+    load_profile_for(mut db, 0)?
+}
+
+/// The profile of a stream, or the general one for 0. A stream without one has version 0 and no text.
+pub fn load_profile_for(mut db: bsqlite.Database, stream: i64) -> Profile needs { std.sys.Fs } fails { StoreError } {
+    if stream != 0 {
+        let p = get_stream_profile(mut db, stream)?
+        return Profile { text: p.0, version: p.1, updated: p.2, votes_at: p.3, by: p.4 }
+    }
     Profile {
         text: meta_get(mut db, "profile_text")?,
         version: std.num.parse_i64(meta_get(mut db, "profile_version")?) ?? 0,
@@ -29,24 +40,34 @@ pub fn load_profile(mut db: bsqlite.Database) -> Profile needs { std.sys.Fs } fa
 
 /// Save a new profile version. Unread items are scored again against it.
 pub fn save_profile(mut db: bsqlite.Database, text: str, by: str, now: i64) -> Profile needs { std.sys.Fs } fails { StoreError } {
-    let old = load_profile(mut db)?
+    save_profile_for(mut db, 0, text, by, now)?
+}
+
+/// Save a new version of a stream's profile (0: the general one); its unread items are scored again.
+pub fn save_profile_for(mut db: bsqlite.Database, stream: i64, text: str, by: str, now: i64) -> Profile needs { std.sys.Fs } fails { StoreError } {
+    let old = load_profile_for(mut db, stream)?
     let t = text.trim()
     if t == old.text { return old }
     let version = old.version + 1
-    let votes = vote_count(mut db)?
+    let votes = vote_count_in(mut db, stream)?
     // One transaction: never a new text with the old version number.
     txn_begin(mut db)?
     let r = try {
-        meta_set(mut db, "profile_text", t)?
-        meta_set(mut db, "profile_version", "$version")?
-        meta_set(mut db, "profile_updated", "$now")?
-        meta_set(mut db, "profile_votes_at", "$votes")?
-        meta_set(mut db, "profile_by", by)?
-        let _ = clear_unread_scores(mut db)?
+        if stream != 0 {
+            put_stream_profile(mut db, stream, t, version, now, votes, by)?
+            let _ = clear_stream_scores(mut db, stream, t.is_empty())?
+        } else {
+            meta_set(mut db, "profile_text", t)?
+            meta_set(mut db, "profile_version", "$version")?
+            meta_set(mut db, "profile_updated", "$now")?
+            meta_set(mut db, "profile_votes_at", "$votes")?
+            meta_set(mut db, "profile_by", by)?
+            let _ = clear_unread_scores(mut db)?
+        }
     }
     if r is .Err(e) { txn_rollback(mut db); fail e }
     txn_commit(mut db)?
-    load_profile(mut db)?
+    load_profile_for(mut db, stream)?
 }
 
 priv const WRITER_SYSTEM: str = "You write a reader's taste profile for a news and blog recommender. Another model will read ONLY your profile to decide, item by item, whether the reader wants to read something, so be concrete and specific."
@@ -65,9 +86,9 @@ pub fn writer_prompt(votes: Vec<VotedItem>, current: str) -> str {
         out.push("\n")
     }
     out.push("\nTHUMBS UP:\n")
-    for v in votes { if v.vote > 0 { out.push("- ${one_line(shorten(plain_text(v.title), 300))} (${one_line(shorten(plain_text(v.feed), 100))})\n") } }
+    for v in votes { if v.vote > 0 { out.push("- ${one_line(shorten(hide_urls(plain_text(v.title)), 300))} (${one_line(shorten(plain_text(v.feed), 100))})\n") } }
     out.push("\nTHUMBS DOWN:\n")
-    for v in votes { if v.vote < 0 { out.push("- ${one_line(shorten(plain_text(v.title), 300))} (${one_line(shorten(plain_text(v.feed), 100))})\n") } }
+    for v in votes { if v.vote < 0 { out.push("- ${one_line(shorten(hide_urls(plain_text(v.title)), 300))} (${one_line(shorten(plain_text(v.feed), 100))})\n") } }
     out.push("\nAnswer with the profile text only.")
     out
 }
@@ -86,11 +107,11 @@ pub fn clean_answer(answer: str) -> str {
     t.trim()
 }
 
-/// Ask the profile writer for a new profile from all votes (does not save it).
-pub fn write_profile(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig) -> str
+/// Ask the profile writer for a new profile of a stream (0: general) from its votes (does not save it).
+pub fn write_profile(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, stream: i64) -> str
     needs { http.Client, std.sys.Fs } fails { StoreError, ScoreError }
 {
-    let (votes, current) = Shared.with_mutex(db) { mut d => (all_votes(mut d, WRITER_VOTES)?, load_profile(mut d)?.text) }
+    let (votes, current) = Shared.with_mutex(db) { mut d => (all_votes_in(mut d, stream, WRITER_VOTES)?, load_profile_for(mut d, stream)?.text) }
     if votes.len().to_i64() < c.min_votes {
         fail ScoreError { detail: "only ${votes.len()} votes; vote on at least ${c.min_votes} items first (or write the profile yourself)" }
     }

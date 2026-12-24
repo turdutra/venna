@@ -1,0 +1,63 @@
+namespace venna
+
+priv const NEWS_PAGE: str = r##"<html><head><title>Lab news</title></head><body>
+<header><nav><a href="/">Home</a><a href="/about?session=Zx9kQ2mP7vL4nR8tW1yB">About</a></nav></header>
+<main><h1>Press releases</h1>
+<ul class="news">
+<li class="entry"><a class="t" href="/news/2026/qubit-record">New qubit record</a><time datetime="2026-12-20">20 Dec</time><p class="sum">A team kept a qubit coherent for an hour.</p><img data-src="/img/q.jpg" src="data:image/gif;base64,AA"></li>
+<li class="entry"><a class="t" href="/news/2026/grant">Big grant</a><time datetime="2026-12-18">18 Dec</time><p class="sum">Money for the cryostat.</p></li>
+<li class="entry"><a class="t" href="https://partner.test/joint">Joint paper</a><p class="sum">With partners.</p></li>
+<li class="entry"><a class="t" href="/news/2026/d">D</a></li>
+<li class="entry"><a class="t" href="/news/2026/e">E</a></li>
+<li class="entry"><a class="t" href="/news/2026/f">F</a></li>
+<li class="entry"><a class="t" href="/news/2026/g">G</a></li>
+</ul></main>
+<footer><a href="/privacy">Privacy</a></footer>
+</body></html>"##
+
+test "page: a rule turns a page into items" {
+    let base = "https://lab.test/press?key=s3cretPageKey"
+    let rule = PageRule { item: "ul.news > li.entry", title: "a.t", summary: ".sum" }
+    assert page_rule_problem(rule).is_empty()
+    let feed = page_feed(std.bytes.of_str(NEWS_PAGE), rule, base)
+    assert feed.title == "Lab news"
+    assert feed.items.len() == 7
+    let a = feed.items[0]
+    assert a.title == "New qubit record" && a.link == "https://lab.test/news/2026/qubit-record" && a.guid == a.link
+    assert a.date == "2026-12-20" && a.summary == "A team kept a qubit coherent for an hour."
+    assert a.image == "https://lab.test/img/q.jpg"
+    assert feed.items[2].link == "https://partner.test/joint" && feed.items[2].date.is_empty()
+    // Without field selectors: first heading or link text, first link, first <time>.
+    let plain = page_items(parse_html(NEWS_PAGE), PageRule { item: "li.entry" }, base)
+    assert plain.len() == 7 && plain[1].title == "Big grant" && plain[1].link == "https://lab.test/news/2026/grant" && plain[1].date == "2026-12-18"
+    // The title's own link wins over the first link in the item (e.g. a vote arrow before it).
+    let voted = page_items(parse_html("<table><tr class=\"athing\"><td><a href=\"/vote?id=1\">up</a></td><td><span class=\"titleline\"><a href=\"https://story.test/1\">Story</a></span></td></tr></table>"), PageRule { item: "tr.athing", title: ".titleline > a" }, "https://news.test/")
+    assert voted.len() == 1 && voted[0].link == "https://story.test/1"
+    // Rules are checked.
+    assert !page_rule_problem(PageRule {}).is_empty()
+    assert !page_rule_problem(PageRule { item: "li:first-child" }).is_empty()
+}
+
+test "page: the outline the LLM sees has no addresses" {
+    let base = "https://lab.test/press?key=s3cretPageKey"
+    let outline = page_outline(parse_html(NEWS_PAGE), base, 14_000)
+    assert !outline.contains("s3cret") && !outline.contains("Zx9kQ2mP7vL4nR8tW1yB")
+    assert !outline.contains("http://") && !outline.contains("https://")
+    assert outline.contains("<ul class=\"news\">") && outline.contains("[link") && outline.contains("lab.test")
+    assert outline.contains("\"New qubit record\"")
+    // Alike siblings after four are counted, not shown.
+    assert outline.contains("3 more elements like the ones above")
+    assert !outline.contains("\"G\"")
+    let prompt = page_prompt(outline, "only press releases")
+    assert !prompt.contains("s3cret")
+    // A tiny budget cuts the outline.
+    assert page_outline(parse_html(NEWS_PAGE), base, 50).contains("(outline cut here)")
+}
+
+test "page: reading the model's answer" {
+    let ok = page_rule_from_answer("```json\n{\"item\":\"ul.news > li\",\"title\":\"a.t\",\"notes\":\"The list of press releases.\"}\n```")
+    assert ok is .Ok(r) && r.item == "ul.news > li" && r.title == "a.t"
+    assert page_rule_from_answer("{\"title\":\"a\"}") is .Err(_)
+    assert page_rule_from_answer("{\"item\":\"li:nth-child(2)\"}") is .Err(_)
+    assert page_rule_from_answer("{\"item\":\"a[href^=https://lab.test]\"}") is .Err(_)
+}

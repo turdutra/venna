@@ -12,6 +12,10 @@ pub struct LlmConfig {
     pub model: str = ""
     pub api_key: str = ""
     pub timeout_ms: u64 = 120_000
+    /// Secret parts of feed addresses: removed from every prompt (privacy.blood).
+    pub secrets: Vec<str> = []
+    /// False when the secrets could not be read: every request is refused.
+    pub secrets_ok: bool = true
 }
 
 @derive(Eq, Show)
@@ -70,8 +74,12 @@ priv fn header(move r: http.ClientRequest, name: str, value: str) -> http.Client
 }
 
 /// Ask once; returns the model's text.
-pub fn llm_ask(c: LlmConfig, system: str, user: str) -> str needs { http.Client } fails { LlmError } {
+pub fn llm_ask(c: LlmConfig, system_in: str, user_in: str) -> str needs { http.Client } fails { LlmError } {
     if !llm_ready(c) { fail LlmError { detail: "no LLM set up: choose one in Settings" } }
+    if !c.secrets_ok { fail LlmError { detail: "feed addresses could not be checked for secrets; nothing was sent" } }
+    // No feed address secret ever reaches a model, whatever the caller put in the prompt.
+    let system = redact(system_in, c.secrets)
+    let user = redact(user_in, c.secrets)
     let timeout = http.ClientTimeout { total_ms: c.timeout_ms, headers_ms: c.timeout_ms }
     let anthropic = c.provider is .Anthropic
     let url = if anthropic { "${c.base_url}/v1/messages" } else { "${c.base_url}/chat/completions" }

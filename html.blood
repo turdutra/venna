@@ -1,0 +1,476 @@
+/// A tolerant HTML parser and a small CSS selector engine, for feeds made from web pages.
+///
+/// The parser never fails: unknown or broken markup becomes the closest sensible tree. It knows void
+/// elements (<br>, <img>), raw-text elements (<script>, <style>), and the usual implied closes
+/// (a new <li> closes the open <li>, a <div> closes an open <p>, ...). Scripts and styles are dropped.
+///
+/// Selectors: `tag`, `*`, `.class`, `#id`, `[attr]`, `[attr=v]`, `[attr~=v]`, `[attr*=v]`,
+/// `[attr^=v]`, `[attr$=v]`, descendant (space) and child (`>`) combinators, and groups (`a, b`).
+namespace venna
+
+/// One node: an element (tag set), text (tag ""), or the document root (tag "#root", index 0).
+@derive(Eq, Show)
+pub struct HtmlNode {
+    pub tag: str = ""
+    pub attrs: Vec<(str, str)> = []
+    pub parent: u64 = 0
+    pub children: Vec<u64> = []
+    pub text: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Dom { pub nodes: Vec<HtmlNode> = [] }
+
+/// Bounds on what one page can make Venna build.
+pub const MAX_HTML_NODES: u64 = 200_000
+priv const MAX_HTML_DEPTH: u64 = 400
+
+priv fn is_void(t: str) -> bool {
+    t == "br" || t == "img" || t == "hr" || t == "meta" || t == "link" || t == "input" || t == "source" || t == "area"
+        || t == "base" || t == "col" || t == "embed" || t == "param" || t == "track" || t == "wbr"
+}
+
+/// Raw text: read up to the matching close tag. Script and style content is dropped.
+priv fn is_raw(t: str) -> bool { t == "script" || t == "style" || t == "textarea" || t == "title" || t == "noscript" || t == "template" }
+
+priv fn closes_p(t: str) -> bool {
+    t == "p" || t == "div" || t == "ul" || t == "ol" || t == "table" || t == "section" || t == "article" || t == "header"
+        || t == "footer" || t == "nav" || t == "form" || t == "blockquote" || t == "pre" || t == "h1" || t == "h2" || t == "h3"
+        || t == "h4" || t == "h5" || t == "h6" || t == "aside" || t == "main" || t == "figure" || t == "dl" || t == "hr" || t == "address"
+}
+
+priv fn name_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == ':' || b == '.'
+}
+
+priv fn space_byte(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' || b == 0x0Cu8 }
+
+priv fn decode_html(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    xml.decode(std.bytes.of_str(s)).replace("&nbsp;", " ").replace("&mdash;", "—").replace("&ndash;", "–").replace("&hellip;", "…")
+        .replace("&rsquo;", "’").replace("&lsquo;", "‘").replace("&rdquo;", "”").replace("&ldquo;", "“").replace("&copy;", "©")
+}
+
+/// The index of `needle` (ASCII lowercase) in `src` at or after `from`, ignoring case; src.len() if absent.
+priv fn find_ci(src: str, needle: str, from: u64) -> u64 {
+    let n = needle.len()
+    if n == 0 || src.len() < n { return src.len() }
+    let i = from
+    while i + n <= src.len() {
+        let ok = true
+        for k in 0..n {
+            if std.text.ascii_lower(src.byte(i + k)) != needle.byte(k) { ok = false; break }
+        }
+        if ok { return i }
+        i = i + 1
+    }
+    src.len()
+}
+
+priv fn find_byte(src: str, b: u8, from: u64) -> u64 {
+    let i = from
+    while i < src.len() {
+        if src.byte(i) == b { return i }
+        i = i + 1
+    }
+    src.len()
+}
+
+priv fn sub(src: str, a: u64, b: u64) -> str {
+    let s = src.floor_char_boundary(std.num.min(a, src.len()))
+    let e = src.floor_char_boundary(std.num.min(b, src.len()))
+    if e <= s { return "" }
+    std.text.from_utf8_lossy(src[s..e])
+}
+
+priv fn add_node(mut dom: Dom, move n: HtmlNode) -> u64 {
+    let id = dom.nodes.len()
+    let parent = n.parent
+    dom.nodes.push(n)
+    dom.nodes[parent].children.push(id)
+    id
+}
+
+/// Close open elements down to (and including) the nearest `tag`, stopping at any of `scope`.
+priv fn close_to(mut stack: Vec<u64>, dom: Dom, tag: str, scope: [str]) {
+    let k = stack.len()
+    while k > 1 {
+        k = k - 1
+        let t = dom.nodes[stack[k]].tag.clone()
+        if t == tag {
+            stack.truncate(k)
+            return
+        }
+        for s in scope { if t == s { return } }
+    }
+}
+
+priv fn implied_closes(mut stack: Vec<u64>, dom: Dom, t: str) {
+    if closes_p(t) { close_to(mut stack, dom, "p", ["div", "td", "th", "li", "section", "article", "blockquote", "body"]) }
+    if t == "li" { close_to(mut stack, dom, "li", ["ul", "ol", "menu"]) }
+    if t == "dt" || t == "dd" {
+        close_to(mut stack, dom, "dt", ["dl"])
+        close_to(mut stack, dom, "dd", ["dl"])
+    }
+    if t == "td" || t == "th" {
+        close_to(mut stack, dom, "td", ["tr", "table"])
+        close_to(mut stack, dom, "th", ["tr", "table"])
+    }
+    if t == "tr" { close_to(mut stack, dom, "tr", ["table", "tbody", "thead", "tfoot"]) }
+    if t == "option" { close_to(mut stack, dom, "option", ["select", "datalist"]) }
+}
+
+/// Parse an HTML document (or fragment). Never fails.
+pub fn parse_html(src: str) -> Dom {
+    let dom = Dom { nodes: [HtmlNode { tag: "#root" }] }
+    let stack: Vec<u64> = [0]
+    let i: u64 = 0
+    let n = src.len()
+    let text_start: u64 = 0
+    while i < n {
+        if dom.nodes.len() >= MAX_HTML_NODES { break }
+        if src.byte(i) != '<' || i + 1 >= n { i = i + 1; continue }
+        let c = src.byte(i + 1)
+        let is_open = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        let is_close = c == '/'
+        let is_bang = c == '!' || c == '?'
+        if !is_open && !is_close && !is_bang { i = i + 1; continue }
+        // Text before this tag.
+        if i > text_start {
+            let t = sub(src, text_start, i)
+            if t.trim().len() > 0 {
+                let _ = add_node(mut dom, HtmlNode { parent: stack[stack.len() - 1], text: decode_html(t) })
+            }
+        }
+        if is_bang {
+            if src.byte(i + 1) == '!' && i + 3 < n && src.byte(i + 2) == '-' && src.byte(i + 3) == '-' {
+                let end = find_ci(src, "-->", i + 4)
+                i = std.num.min(end + 3, n)
+            } else { i = std.num.min(find_byte(src, '>', i) + 1, n) }
+            text_start = i
+            continue
+        }
+        if is_close {
+            let j = i + 2
+            while j < n && name_byte(src.byte(j)) { j = j + 1 }
+            let name = std.text.ascii_lower_str(sub(src, i + 2, j))
+            i = std.num.min(find_byte(src, '>', j) + 1, n)
+            text_start = i
+            if name.is_empty() { continue }
+            // Close the nearest open element with this name, if any (stray closes are ignored).
+            let k = stack.len()
+            while k > 1 {
+                k = k - 1
+                if dom.nodes[stack[k]].tag == name { stack.truncate(k); break }
+            }
+            continue
+        }
+        // An opening tag: name, then attributes.
+        let j = i + 1
+        while j < n && name_byte(src.byte(j)) { j = j + 1 }
+        let tag = std.text.ascii_lower_str(sub(src, i + 1, j))
+        let attrs: Vec<(str, str)> = []
+        let self_closing = false
+        loop {
+            while j < n && space_byte(src.byte(j)) { j = j + 1 }
+            if j >= n { break }
+            let b = src.byte(j)
+            if b == '>' { j = j + 1; break }
+            if b == '/' {
+                if j + 1 < n && src.byte(j + 1) == '>' { self_closing = true; j = j + 2; break }
+                j = j + 1
+                continue
+            }
+            let a0 = j
+            while j < n && !space_byte(src.byte(j)) && src.byte(j) != '=' && src.byte(j) != '>' && src.byte(j) != '/' { j = j + 1 }
+            let aname = std.text.ascii_lower_str(sub(src, a0, j))
+            if j == a0 { j = j + 1; continue }
+            while j < n && space_byte(src.byte(j)) { j = j + 1 }
+            let value = ""
+            if j < n && src.byte(j) == '=' {
+                j = j + 1
+                while j < n && space_byte(src.byte(j)) { j = j + 1 }
+                if j < n && (src.byte(j) == '"' || src.byte(j) == '\'') {
+                    let q = src.byte(j)
+                    let e = find_byte(src, q, j + 1)
+                    value = decode_html(sub(src, j + 1, e))
+                    j = std.num.min(e + 1, n)
+                } else {
+                    let v0 = j
+                    while j < n && !space_byte(src.byte(j)) && src.byte(j) != '>' { j = j + 1 }
+                    value = decode_html(sub(src, v0, j))
+                }
+            }
+            if attrs.len() < 64 { attrs.push((aname, value)) }
+        }
+        i = j
+        text_start = i
+        implied_closes(mut stack, dom, tag)
+        if is_raw(tag) {
+            let end = find_ci(src, "</$tag", i)
+            let keep = tag == "textarea" || tag == "title"
+            let id = add_node(mut dom, HtmlNode { tag: tag.clone(), attrs, parent: stack[stack.len() - 1] })
+            if keep {
+                let t = sub(src, i, end)
+                if t.trim().len() > 0 { let _ = add_node(mut dom, HtmlNode { parent: id, text: decode_html(t) }) }
+            }
+            i = std.num.min(find_byte(src, '>', end) + 1, n)
+            text_start = i
+            continue
+        }
+        let id = add_node(mut dom, HtmlNode { tag: tag.clone(), attrs, parent: stack[stack.len() - 1] })
+        if !self_closing && !is_void(tag) && stack.len() < MAX_HTML_DEPTH { stack.push(id) }
+    }
+    if text_start < n && dom.nodes.len() < MAX_HTML_NODES {
+        let t = sub(src, text_start, n)
+        if t.trim().len() > 0 { let _ = add_node(mut dom, HtmlNode { parent: stack[stack.len() - 1], text: decode_html(t) }) }
+    }
+    dom
+}
+
+/// The value of attribute `name` of node `i`, or "".
+pub fn node_attr(dom: Dom, i: u64, name: str) -> str {
+    for (k, v) in dom.nodes[i].attrs { if k == name { return v.clone() } }
+    ""
+}
+
+/// All text under node `i`, whitespace collapsed.
+pub fn html_text(dom: Dom, i: u64) -> str {
+    let out = ""
+    let todo: Vec<u64> = [i]
+    while !todo.is_empty() {
+        let k = todo.pop() ?? 0
+        let node = dom.nodes[k]
+        if node.tag.is_empty() {
+            if !out.is_empty() { out.push(" ") }
+            out.push(node.text)
+            if out.len() > 100_000 { break }
+            continue
+        }
+        if node.tag == "script" || node.tag == "style" { continue }
+        // Children in reverse, so they come off the stack in document order.
+        let c = node.children.len()
+        while c > 0 {
+            c = c - 1
+            todo.push(node.children[c])
+        }
+    }
+    collapse_space(out)
+}
+
+pub fn collapse_space(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let space = true
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if space_byte(b) {
+            if !space { out.push_byte(' '); space = true }
+        } else {
+            out.push_byte(b)
+            space = false
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of()).trim()
+}
+
+/// Every element under `scope` (not `scope` itself), in document order.
+pub fn html_descendants(dom: Dom, scope: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let todo: Vec<u64> = []
+    let c = dom.nodes[scope].children.len()
+    while c > 0 { c = c - 1; todo.push(dom.nodes[scope].children[c]) }
+    while !todo.is_empty() {
+        let k = todo.pop() ?? 0
+        if dom.nodes[k].tag.is_empty() { continue }
+        out.push(k)
+        let m = dom.nodes[k].children.len()
+        while m > 0 { m = m - 1; todo.push(dom.nodes[k].children[m]) }
+    }
+    out
+}
+
+// ---- selectors ----
+
+@derive(Eq, Show)
+pub struct AttrTest { pub name: str, pub op: str, pub value: str }
+
+@derive(Eq, Show)
+pub struct Compound {
+    pub tag: str = ""
+    pub id: str = ""
+    pub classes: Vec<str> = []
+    pub attrs: Vec<AttrTest> = []
+    /// How this compound relates to the previous one: " " (descendant) or ">" (child). "" for the first.
+    pub comb: str = ""
+}
+
+/// A selector group: any of its alternatives matches.
+@derive(Eq, Show)
+pub struct Selector { pub alts: Vec<Vec<Compound>> = [] }
+
+priv fn ident_byte(b: u8) -> bool { name_byte(b) && b != '.' && b != ':' }
+
+priv fn parse_compound_list(s: str) -> Result<Vec<Compound>, str> {
+    let out: Vec<Compound> = []
+    let i: u64 = 0
+    let n = s.len()
+    let comb = ""
+    while i < n {
+        let b = s.byte(i)
+        if space_byte(b) {
+            if !out.is_empty() && comb.is_empty() { comb = " " }
+            i = i + 1
+            continue
+        }
+        if b == '>' {
+            if out.is_empty() { return .Err("a selector cannot start with >") }
+            comb = ">"
+            i = i + 1
+            continue
+        }
+        let c = Compound { comb: if out.is_empty() { "" } else if comb.is_empty() { " " } else { comb.clone() } }
+        comb = ""
+        if b == '*' { i = i + 1 }
+        else if ident_byte(b) {
+            let j = i
+            while j < n && ident_byte(s.byte(j)) { j = j + 1 }
+            c.tag = std.text.ascii_lower_str(sub(s, i, j))
+            i = j
+        }
+        loop {
+            if i >= n { break }
+            let d = s.byte(i)
+            if d == '.' || d == '#' {
+                let j = i + 1
+                while j < n && ident_byte(s.byte(j)) { j = j + 1 }
+                if j == i + 1 { return .Err("empty class or id in selector") }
+                let name = sub(s, i + 1, j)
+                if d == '.' { c.classes.push(name) } else { c.id = name }
+                i = j
+            } else if d == '[' {
+                let e = find_byte(s, ']', i)
+                if e >= n { return .Err("unclosed [ in selector") }
+                let inner = sub(s, i + 1, e).trim()
+                i = e + 1
+                let op = ""
+                let at = inner.len()
+                for k in 0..inner.len() {
+                    if inner.byte(k) == '=' { at = k; break }
+                }
+                let name = inner.clone()
+                let value = ""
+                if at < inner.len() {
+                    let before = at
+                    if at > 0 {
+                        let p = inner.byte(at - 1)
+                        if p == '~' || p == '*' || p == '^' || p == '$' || p == '|' { before = at - 1 }
+                    }
+                    op = sub(inner, before, at + 1)
+                    name = sub(inner, 0, before).trim()
+                    value = sub(inner, at + 1, inner.len()).trim()
+                    if value.len() >= 2 && (value.starts_with("\"") || value.starts_with("'")) { value = sub(value, 1, value.len() - 1) }
+                }
+                if name.is_empty() { return .Err("empty attribute name in selector") }
+                c.attrs.push(AttrTest { name: std.text.ascii_lower_str(name), op, value })
+            } else if d == ':' {
+                return .Err("pseudo-classes like ${sub(s, i, std.num.min(i + 20, n))} are not supported")
+            } else { break }
+        }
+        if c.tag.is_empty() && c.id.is_empty() && c.classes.is_empty() && c.attrs.is_empty() && b != '*' {
+            return .Err("cannot read selector at '${sub(s, i, std.num.min(i + 20, n))}'")
+        }
+        out.push(c)
+    }
+    if out.is_empty() { return .Err("empty selector") }
+    .Ok(out)
+}
+
+pub fn parse_selector(s: str) -> Result<Selector, str> {
+    if s.len() > 500 { return .Err("selector longer than 500 bytes") }
+    let sel = Selector {}
+    for part in s.split(",") {
+        match parse_compound_list(part.trim()) {
+            .Ok(c) => sel.alts.push(c),
+            .Err(e) => return .Err(e),
+        }
+    }
+    .Ok(sel)
+}
+
+priv fn compound_matches(dom: Dom, i: u64, c: Compound) -> bool {
+    let node = dom.nodes[i]
+    if node.tag.is_empty() || node.tag == "#root" { return false }
+    if !c.tag.is_empty() && c.tag != node.tag { return false }
+    if !c.id.is_empty() && node_attr(dom, i, "id") != c.id { return false }
+    if !c.classes.is_empty() {
+        let have = node_attr(dom, i, "class").split(" ")
+        for want in c.classes {
+            let found = false
+            for h in have { if h.trim() == want { found = true } }
+            if !found { return false }
+        }
+    }
+    for t in c.attrs {
+        let present = false
+        let v = ""
+        for (k, val) in node.attrs { if k == t.name { present = true; v = val.clone() } }
+        if !present { return false }
+        let ok = if t.op.is_empty() { true }
+            else if t.op == "=" { v == t.value }
+            else if t.op == "*=" { v.contains(t.value) }
+            else if t.op == "^=" { v.starts_with(t.value) }
+            else if t.op == "$=" { v.ends_with(t.value) }
+            else if t.op == "~=" {
+                let any = false
+                for w in v.split(" ") { if w == t.value { any = true } }
+                any
+            } else if t.op == "|=" { v == t.value || v.starts_with("${t.value}-") }
+            else { false }
+        if !ok { return false }
+    }
+    true
+}
+
+/// Hopeless: the ancestors ran out, so starting from a higher ancestor cannot match either.
+@derive(Copy, Eq, Show)
+priv enum Chain { Yes, No, Hopeless }
+
+/// Whether node `i` matches compounds[0..=k], read right to left. Without Hopeless, `a b c d` on a page
+/// nested n deep would try n^3 combinations.
+priv fn chain_matches(dom: Dom, i: u64, cs: Vec<Compound>, k: u64) -> Chain {
+    if !compound_matches(dom, i, cs[k]) { return Chain.No }
+    if k == 0 { return Chain.Yes }
+    let p = dom.nodes[i].parent
+    if p == 0 { return Chain.Hopeless }
+    if cs[k].comb == ">" { return chain_matches(dom, p, cs, k - 1) }
+    let a = p
+    while a != 0 {
+        let r = chain_matches(dom, a, cs, k - 1)
+        if !(r is .No) { return r }
+        a = dom.nodes[a].parent
+    }
+    Chain.Hopeless
+}
+
+pub fn html_matches(dom: Dom, i: u64, sel: Selector) -> bool {
+    for cs in sel.alts {
+        if !cs.is_empty() && chain_matches(dom, i, cs, cs.len() - 1) is .Yes { return true }
+    }
+    false
+}
+
+/// Elements under `scope` matching `sel`, in document order, at most `limit`.
+pub fn html_select(dom: Dom, scope: u64, sel: Selector, limit: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in html_descendants(dom, scope) {
+        if out.len() >= limit { break }
+        if html_matches(dom, k, sel) { out.push(k) }
+    }
+    out
+}
+
+/// The first element under `scope` matching `sel`.
+pub fn html_first(dom: Dom, scope: u64, sel: Selector) -> Option<u64> {
+    let found = html_select(dom, scope, sel, 1)
+    if found.is_empty() { .None } else { .Some(found[0]) }
+}

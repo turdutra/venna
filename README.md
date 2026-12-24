@@ -23,13 +23,27 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
 - **Feeds**: RSS 2.0, RSS 1.0 (RDF) and Atom, including Latin-1/Windows-1252 feeds. Paste a site address
   and Venna finds its feed. OPML import and export. A Browse page of ~600 curated, working feeds by topic
   and country (from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0).
+- **Per-feed settings**: your own name, one category, which text to show, pictures and comment links
+  on or off, keyword filters and a poll interval.
+- **Cleanup rules**: an LLM looks at a few items of a feed and proposes rules (cut " - Site name" from
+  titles, drop sponsored posts, take the link from another field, ...). You preview and approve them;
+  Venna applies them on every fetch.
+- **Sites without RSS**: an LLM reads an outline of the page and proposes CSS selectors for its
+  articles; after a preview, the page is followed like a feed (Venna's own HTML parser).
 - **Streams**: named combinations of feeds with optional keyword filters, served as RSS and Atom at
-  `/streams/<name>.rss`. The same story from several feeds shows once.
+  `/streams/<name>.rss`. Pick feeds by hand, or whole categories (feeds added to them later join too).
+  The same story from several feeds shows once.
 - **Synced read state**: every link Venna hands out goes through `/open/<id>`, which marks the item read
   and redirects to the article, so opening an item in Homarr, a phone reader or the web UI reads it everywhere.
 - **Taste**: thumbs up/down on any item. An LLM writes an editable taste profile from your votes; a
   decision model (e.g. TypeSafe Jev via OpenRouter, or Kev-4B on your own GPU) or an LLM scores new items
-  against it, and **For you** shows the best ones.
+  against it, and **For you** shows the best ones. Each stream can have its own profile, written from the
+  votes on its own feeds and used for that stream's For you; a general profile covers the rest.
+- **Feed addresses stay private**: a feed address can hold a secret token, so no LLM or agent ever sees
+  one. Prompts, MCP replies, answers to the API token and served streams are redacted of every
+  secret-looking part of every feed address. A feed is private when you say so or when its address could
+  hold a key (Auto): agents and public streams get none of its links, and opening one of its items from
+  outside Venna asks you to be logged in.
 - **Web app**: a server-rendered reader that installs on phones (manifest, offline copy, icons).
 - **Homarr**: a custom widget with tabs per stream or feed, thumbnails, votes and synced opening
   (`homarr-widget/`).
@@ -83,6 +97,9 @@ PUBLIC_URL=http://localhost:8080 API_TOKEN=dev-token-0123456789abcdef DATA_DIR=.
 | `profile.blood`, `scoring.blood`, `llm.blood` | Taste profile, scoring, model clients |
 | `config.blood`, `security.blood` | Settings page storage, account and sessions, signed links |
 | `mcp.blood` | MCP server |
+| `privacy.blood` | Secret parts of feed addresses, link cleaning, redaction |
+| `recipe.blood` | Per-feed cleanup rules and the LLM prompt for them |
+| `html.blood`, `page.blood` | HTML parser and CSS selectors; feeds from web pages |
 | `hn.blood` | Hacker News comments |
 
 ## License

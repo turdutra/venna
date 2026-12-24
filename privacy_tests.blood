@@ -1,0 +1,62 @@
+namespace venna
+
+test "privacy: secret parts of feed addresses" {
+    // Plain public feeds have none.
+    assert secret_parts("https://www.theguardian.com/science/rss").is_empty()
+    assert secret_parts("https://blog.test/2026/12/24/some-long-article-title/feed/").is_empty()
+    assert secret_parts("https://www.youtube.com/feeds/videos.xml?channel_id=UCKubKoe1CBw").is_empty()
+    assert secret_parts("https://news.test/rss?lang=en&page=2").is_empty()
+    // Token-named parameters, even short or wordy values.
+    assert secret_parts("https://feeds.example.com/show?auth=abc123") == ["abc123"]
+    assert secret_parts("https://x.test/rss?Key=hunter22&lang=en") == ["hunter22"]
+    // Random-looking values, path segments, user:password.
+    assert secret_parts("https://x.test/rss?f=8f3a9c2e1b7d4f6a0c9e8b7a") == ["8f3a9c2e1b7d4f6a0c9e8b7a"]
+    assert secret_parts("https://www.patreon.com/rss/creator?auth=Zx9kQ2mP7vL4nR8tW1yB") == ["Zx9kQ2mP7vL4nR8tW1yB"]
+    assert secret_parts("https://x.test/private/a1b2c3d4e5f6g7h8i9/feed.xml") == ["a1b2c3d4e5f6g7h8i9"]
+    assert secret_parts("https://arthur:hunter2pw@host.test/feed") == ["hunter2pw", "arthur:hunter2pw"]
+    assert secret_parts("https://x.test/f/3f2a8c1e-9b7d-4c6e-a1f2-0e9d8c7b6a5f/rss") == ["3f2a8c1e-9b7d-4c6e-a1f2-0e9d8c7b6a5f"]
+    assert is_private_url("https://github.com/user.private.atom?token=AAAB3NzaC1yc2EAAAADAQABAAAB")
+    assert !is_private_url("https://hnrss.org/frontpage?points=100")
+}
+
+test "privacy: what looks random" {
+    assert looks_random("a1b2c3d4e5f6g7h8i9")
+    assert looks_random("8f3a9c2e1b7d4f6a0c9e8b7a")
+    assert looks_random("aB3dE5fG7hJ9kL1mNoPq")
+    assert !looks_random("2026-12-24-some-long-article-title")
+    assert !looks_random("quantum-computing-breakthrough")
+    assert !looks_random("videos.xml")
+    assert !looks_random("12345678901234567890")
+    assert !looks_random("iphone15promax")
+}
+
+test "privacy: item links as agents see them" {
+    let parts = secret_parts("https://feeds.example.com/show?auth=abc123")
+    // The feed's token is cut out of the article and audio links.
+    assert agent_link("https://example.com/ep/42?auth=abc123", parts) == "https://example.com/ep/42"
+    assert agent_link("https://cdn.example.com/ep42.mp3?auth=abc123&t=5", parts) == "https://cdn.example.com/ep42.mp3?t=5"
+    // A signed CDN link with its own token: the credential parameters go.
+    assert agent_link("https://cdn.test/a.mp3?X-Amz-Signature=deadbeef&X-Amz-Credential=AKIA", parts) == "https://cdn.test/a.mp3"
+    // The secret inside a path: the link is withheld.
+    assert agent_link("https://example.com/abc123/ep42", parts).is_empty()
+    // A private feed's link with a random-looking path piece is withheld.
+    assert agent_link("https://example.com/dl/a1b2c3d4e5f6g7h8i9.mp3", parts).is_empty()
+    // A public feed keeps its ordinary links, minus credentials.
+    let none: Vec<str> = []
+    assert agent_link("https://news.test/2026/12/24/title?utm=x", none) == "https://news.test/2026/12/24/title?utm=x"
+    assert agent_link("https://u:p@news.test/a?token=zzz9", none) == "https://news.test/a"
+    assert agent_link("javascript:alert(1)", none).is_empty()
+}
+
+test "privacy: redaction is the backstop" {
+    let secrets: Vec<str> = ["abc123", "Zx9kQ2mP7vL4nR8tW1yB"]
+    assert redact("see https://f.test/?auth=abc123 and ABC123", secrets) == "see https://f.test/?auth=[private] and [private]"
+    assert redact("{\"u\":\"https://p.test/rss?auth=Zx9kQ2mP7vL4nR8tW1yB\"}", secrets) == "{\"u\":\"https://p.test/rss?auth=[private]\"}"
+    assert redact("nothing here", secrets) == "nothing here"
+    assert leaks("x abc123 y", secrets) && !leaks("x abc12 y", secrets)
+    let rows: Vec<ItemRow> = [ItemRow { id: 1, feed_id: 7, feed_title: "p", title: "t", link: "https://example.com/ep/1?auth=abc123", summary: "Download https://example.com/ep/1?auth=abc123", published: 0, read: false, starred: false, vote: 0, score: -1 }]
+    let guards: Map<i64, Vec<str>> = Map.new()
+    guards.insert(7, ["abc123"])
+    let out = agent_rows(rows, guards)
+    assert out[0].link == "https://example.com/ep/1" && !out[0].summary.contains("abc123")
+}

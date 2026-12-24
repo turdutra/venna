@@ -217,7 +217,7 @@ pub fn parse_opml(doc: [u8]) -> Vec<OpmlEntry> fails { ParseError } {
 
 priv fn opml_outline(mut out: std.bytes.Bytes, f: FeedRow) {
     out.push_str("<outline type=\"rss\" text=\"")
-    xml.escape_attr(mut out, if f.title.is_empty() { f.url } else { plain_text(f.title) })
+    xml.escape_attr(mut out, label_of(f))
     out.push_str("\" title=\"")
     xml.escape_attr(mut out, plain_text(f.title))
     out.push_str("\" xmlUrl=\"")
@@ -273,6 +273,7 @@ priv fn import_entries(mut db: bsqlite.Database, entries: Vec<OpmlEntry>, now: i
         if known.contains(e.url) { existing = existing + 1 } else { added = added + 1 }
         let id = add_feed(mut db, e.url, now)?
         if !e.title.is_empty() { set_feed_title_if_empty(mut db, id, e.title)? }
+        if !e.category.is_empty() { set_category_if_empty(mut db, id, e.category)? }
         if !e.category.is_empty() {
             let ids = by_cat.lookup(e.category) ?? []
             if !ids.contains(id) { ids.push(id) }
@@ -285,14 +286,21 @@ priv fn import_entries(mut db: bsqlite.Database, entries: Vec<OpmlEntry>, now: i
         let ids = by_cat.lookup(cat) ?? []
         let inc = ""
         let exc = ""
+        // The stream takes the category (feeds added to it later join too) and keeps its hand-picked feeds.
+        let cats = cat.clone()
         if stream_by_slug(mut db, slug)? is .Some(old) {
-            for f in old.feed_ids { if !ids.contains(f) { ids.push(f) } }
+            ids = old.picked.clone()
             inc = old.include.clone()
             exc = old.exclude.clone()
-        }
-        let _ = save_stream_rows(mut db, cat, slug, ids, inc, exc)?
+            if !category_keys(old.categories).contains(std.text.ascii_lower_str(clean_category(cat))) {
+                cats = if old.categories.is_empty() { cat.clone() } else { "${old.categories}, $cat" }
+            } else { cats = old.categories.clone() }
+        } else { ids = [] }
+        let sid = save_stream_rows(mut db, cat, slug, ids, inc, exc)?
+        set_stream_categories(mut db, sid, cats)?
         streams = streams + 1
     }
+    sync_stream_categories(mut db)?
     ImportResult { added, existing, streams }
 }
 
@@ -318,7 +326,8 @@ pub fn suggest_feeds(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, wish
     if !profile.is_empty() { prompt.push("READER PROFILE:\n${profile}\n\n") }
     if !wish.trim().is_empty() { prompt.push("THE READER ASKS FOR: ${wish.trim()}\n\n") }
     prompt.push("ALREADY SUBSCRIBED (do not repeat):\n")
-    for f in feeds { prompt.push("- ${if f.title.is_empty() { f.url.clone() } else { plain_text(f.title) }}\n") }
+    // Names only: a feed address may carry a secret token, and no LLM ever sees one.
+    for f in feeds { prompt.push("- ${label_of(f)}\n") }
     prompt.push("\nPrefer reputable, active sources. Give the feed URL if you know it, otherwise the site's homepage. Answer with JSON only: {\"feeds\": [{\"name\": \"...\", \"url\": \"https://...\", \"why\": \"one short sentence\"}]}")
     let answer = try { llm_ask(c.chat, "You recommend RSS feeds. You answer with JSON only.", prompt)? } catch {
         LlmError { detail } => fail ScoreError { detail },

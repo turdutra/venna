@@ -13,6 +13,8 @@ pub struct Item {
     pub link: str = ""
     pub date: str = ""
     pub summary: str = ""
+    /// The full text (Atom <content>, RSS <content:encoded>), when the feed sends one.
+    pub content: str = ""
     /// Picture for the item: media:content/thumbnail, image enclosure, or the first <img>.
     pub image: str = ""
     /// Discussion page: RSS <comments> or Atom rel="replies".
@@ -85,6 +87,7 @@ fn assign(mut feed: Feed, mut item: Item, in_item: bool, parent: str, name: str,
         else if name == "pubDate" || name == "published" { item.date = value }
         else if name == "updated" || name == "date" { if item.date.is_empty() { item.date = value } }
         else if is_body_field(name) {
+            if name == "content" || name == "encoded" { item.content = value.clone() }
             // Prefer the short summary; take full content only when nothing else is there.
             if item.summary.is_empty() || name == "description" || name == "summary" { item.summary = value }
         }

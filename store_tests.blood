@@ -129,6 +129,18 @@ fn exercise_store(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     // all[1] (voted, so kept by prune) is read, so its score stays.
     assert list_items(mut db, ItemQuery { min_score: 0 })?.len() == 1
     assert all_votes(mut db, 10)?.len() == 2
+    // A vote on an untitled feed names only its host: the URL's token never reaches the LLM.
+    let secret = add_feed(mut db, "https://priv.test/feed?token=s3cr3tT0ken", now)?
+    let _ = store_items(mut db, secret, [Item { guid: "p1", title: "private item" }], now)?
+    let pid = list_items(mut db, ItemQuery { feed: secret })?[0].id
+    assert set_vote(mut db, pid, 1, 1)?
+    let hosts = 0i64
+    for v in all_votes(mut db, 10)? {
+        assert !v.feed.contains("s3cr3t")
+        if v.feed == "priv.test" { hosts = hosts + 1 }
+    }
+    assert hosts == 1
+    remove_feed(mut db, secret)?
 
     remove_feed(mut db, b)?
     assert list_feeds(mut db)?.len() == 1

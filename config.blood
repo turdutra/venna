@@ -152,8 +152,19 @@ pub fn scoring_config(c: Config) -> ScoringConfig {
 
 /// The settings for one request or poll round.
 pub fn current_settings(db: Shared<Mutex<bsqlite.Database>>, base: Settings) -> Settings needs { std.sys.Fs } {
-    let (c, a) = Shared.with_mutex(db) { mut d => (load_config(mut d) ?? Config {}, load_account(mut d) ?? Account {}) }
+    let (c, a, loaded) = Shared.with_mutex(db) { mut d => (load_config(mut d) ?? Config {}, load_account(mut d) ?? Account {}, try all_secrets(mut d)) }
+    // Unknown secrets: redaction would be blind. LLM calls and agent answers are refused instead.
+    let secrets_ok = loaded.is_ok()
+    let secrets: Vec<str> = match loaded {
+        .Ok(v) => v,
+        .Err(_) => [],
+    }
     let s = apply_config(base, c)
     s.account = a
+    // Every LLM request is redacted with these (llm_ask, decide_batch).
+    s.scoring.chat.secrets = secrets.clone()
+    s.scoring.chat.secrets_ok = secrets_ok
+    s.secrets = secrets
+    s.secrets_ok = secrets_ok
     s
 }

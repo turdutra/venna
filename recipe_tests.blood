@@ -1,0 +1,59 @@
+namespace venna
+
+test "recipe: rules clean titles, drop items, pick fields" {
+    let r = Recipe {
+        title_prefixes: ["Podcast: "], title_suffixes: [" - Example News"], title_remove: ["[VIDEO]"],
+        drop_title_contains: ["sponsored"], drop_title_starts: ["Ad:"], summary_cut_at: ["The post "],
+        link_from: "guid", image_from: "content",
+    }
+    let it = Item {
+        guid: "https://news.test/real/1", title: "Podcast: Big [VIDEO] news - Example News", link: "https://feedproxy.test/x",
+        summary: "Short text. The post Big news appeared first on Example.", content: "<p>Full <img src=\"https://news.test/a.jpg\"></p>",
+    }
+    let out = apply_recipe_item(r, it) ?? Item {}
+    assert out.title == "Big news"
+    assert out.summary == "Short text."
+    assert out.link == "https://news.test/real/1"
+    assert out.image == "https://news.test/a.jpg"
+    assert apply_recipe_item(r, Item { title: "A SPONSORED post" }).is_none()
+    assert apply_recipe_item(r, Item { title: "Ad: buy" }).is_none()
+    // A rule never leaves an item without its title.
+    assert (apply_recipe_item(Recipe { title_remove: ["Everything"] }, Item { title: "Everything" }) ?? Item {}).title == "Everything"
+    assert (apply_recipe_item(Recipe { text_from: "title" }, Item { title: "All in the title" }) ?? Item {}).summary == "All in the title"
+    // An empty recipe changes nothing.
+    let items: Vec<Item> = [Item { title: "x" }, Item { title: "y" }]
+    assert apply_recipe(Recipe { notes: "nothing to do" }, items).len() == 2
+}
+
+test "recipe: limits on what can be saved" {
+    assert recipe_problem(Recipe {}).is_empty()
+    assert !recipe_problem(Recipe { text_from: "everything" }).is_empty()
+    assert !recipe_problem(Recipe { link_from: "url" }).is_empty()
+    assert !recipe_problem(Recipe { title_remove: [""] }).is_empty()
+    assert !recipe_problem(Recipe { drop_title_contains: ["two\nlines"] }).is_empty()
+    assert parse_recipe("garbage") == Recipe {}
+}
+
+test "recipe: the LLM's sample never holds an address" {
+    let items: Vec<Item> = [
+        Item { guid: "https://p.test/ep/1?auth=s3cretT0kenValue", title: "Episode 1", link: "https://p.test/ep/1?auth=s3cretT0kenValue",
+            summary: "Listen at https://p.test/ep/1.mp3?auth=s3cretT0kenValue now", image: "https://cdn.p.test/i.jpg?auth=s3cretT0kenValue" },
+        Item { guid: "tag:p.test,2026:2", title: "Episode 2", link: "https://p.test/ep/2?auth=s3cretT0kenValue", content: "<p>Body</p>" },
+    ]
+    let sample = recipe_sample("Private show", items)
+    assert !sample.contains("s3cret") && !sample.contains("https://") && !sample.contains("http://")
+    assert sample.contains("[link 1 · p.test]") && sample.contains("(an id, not a link)")
+    let prompt = recipe_prompt(sample, "remove 'Episode' from titles", Recipe {})
+    assert !prompt.contains("s3cret")
+}
+
+test "recipe: reading the model's answer" {
+    let ok = recipe_from_answer("<think>hmm</think>```json\n{\"title_suffixes\":[\" | Site\"],\"notes\":\"Titles end with the site name.\"}\n```")
+    assert ok is .Ok(r) && r.title_suffixes == [" | Site"] && r.notes == "Titles end with the site name."
+    assert recipe_from_answer("Sure! {}") is .Ok(_)
+    assert recipe_from_answer("no json here") is .Err(_)
+    assert recipe_from_answer("{\"text_from\":\"html\"}") is .Err(_)
+    // Rules naming addresses are refused.
+    assert recipe_from_answer("{\"title_remove\":[\"https://evil.test\"]}") is .Err(_)
+    assert recipe_from_answer("{\"title_remove\":[\"[link 1 · p.test]\"]}") is .Err(_)
+}

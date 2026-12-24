@@ -1,0 +1,77 @@
+namespace venna
+
+priv const PAGE: str = r##"<!doctype html>
+<html><head><title>News &amp; more</title><script>var x = "<div class='post'>";</script><style>.a{}</style></head>
+<body>
+<!-- a <div class="post"> in a comment -->
+<nav><ul><li><a href="/">Home<li><a href="/about">About</a></ul></nav>
+<main id="content">
+  <article class="post featured">
+    <h2 class="title"><a href="/2026/12/first-story">First &ndash; story</a></h2>
+    <time datetime="2026-12-20T10:00:00Z">Dec 20</time>
+    <p class="lede">The first lede.<p>A second paragraph
+    <img data-src="/img/1.jpg" src="data:image/gif;base64,AAA" alt="">
+  </article>
+  <article class=post>
+    <h2 class=title><a href='https://other.test/second'>Second story</a></h2>
+    <p class="lede">Second lede<br>with a break</p>
+    <img src="/img/2.jpg">
+  </article>
+  <div class="ad post-like"><h2><a href="/buy">Buy now</a></h2></div>
+</main>
+<table><tr><td>a<td>b<tr><td>c</table>
+</body></html>"##
+
+priv fn sel(s: str) -> Selector {
+    match parse_selector(s) {
+        .Ok(x) => x,
+        .Err(_) => Selector {},
+    }
+}
+
+test "html: tolerant parsing" {
+    let dom = parse_html(PAGE)
+    // Scripts, styles and comments do not make elements.
+    let posts = html_select(dom, 0, sel("article.post"), 100)
+    assert posts.len() == 2
+    assert html_text(dom, html_first(dom, 0, sel("title")) ?? 0) == "News & more"
+    // Implied closes: two <li>, two paragraphs in the first post, three cells in two rows.
+    assert html_select(dom, 0, sel("nav li"), 10).len() == 2
+    assert html_select(dom, posts[0], sel("p"), 10).len() == 2
+    assert html_select(dom, 0, sel("tr"), 10).len() == 2
+    assert html_select(dom, 0, sel("td"), 10).len() == 3
+    // Entities, unquoted attributes, text with <br>.
+    let first = html_first(dom, posts[0], sel("h2 a")) ?? 0
+    assert html_text(dom, first) == "First – story"
+    assert node_attr(dom, first, "href") == "/2026/12/first-story"
+    assert html_text(dom, html_first(dom, posts[1], sel(".lede")) ?? 0) == "Second lede with a break"
+    assert node_attr(dom, html_first(dom, posts[1], sel("a")) ?? 0, "href") == "https://other.test/second"
+}
+
+test "html: selectors" {
+    let dom = parse_html(PAGE)
+    assert html_select(dom, 0, sel("main > article"), 10).len() == 2
+    assert html_select(dom, 0, sel("body > article"), 10).is_empty()
+    assert html_select(dom, 0, sel("#content h2"), 10).len() == 3
+    assert html_select(dom, 0, sel("article.featured"), 10).len() == 1
+    assert html_select(dom, 0, sel("[class~=post]"), 10).len() == 2
+    assert html_select(dom, 0, sel("[class*=post]"), 10).len() == 3
+    assert html_select(dom, 0, sel("a[href^=\"/20\"]"), 10).len() == 1
+    assert html_select(dom, 0, sel("a[href$=second]"), 10).len() == 1
+    assert html_select(dom, 0, sel("time[datetime]"), 10).len() == 1
+    assert html_select(dom, 0, sel("article.post, div.ad"), 10).len() == 3
+    assert parse_selector("a:hover") is .Err(_)
+    assert parse_selector("> a") is .Err(_)
+    assert parse_selector("a[href") is .Err(_)
+    assert parse_selector("") is .Err(_)
+}
+
+test "html: hostile input stays bounded" {
+    // Unclosed everything, deep nesting, junk bytes: no failure, bounded tree.
+    let deep = std.text.join(["<div>" for _ in 0..5000], "")
+    let dom = parse_html("$deep<p>end")
+    assert dom.nodes.len() < 6000
+    let junk = parse_html("<<<>>>< a <b c=\"unterminated <i>x</i>")
+    assert junk.nodes.len() >= 1
+    assert parse_html("").nodes.len() == 1
+}

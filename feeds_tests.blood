@@ -1,0 +1,93 @@
+namespace venna
+
+test "feeds: labels never show the address, options parse with defaults" {
+    assert feed_label("", "", "https://priv.test/rss?token=s3cret") == "priv.test"
+    assert feed_label(" Mine ", "Theirs", "https://x.test/") == "Mine"
+    assert feed_label("", "Theirs &amp; co", "https://x.test/") == "Theirs & co"
+    assert parse_options("") == FeedOptions {}
+    assert parse_options("not json") == FeedOptions {}
+    let o = parse_options("{\"show\":\"content\",\"images\":false}")
+    assert o.show == "content" && !o.images && o.comments && o.every_minutes == 0
+    assert clean_category(" Physics, quantum\n ") == "Physics  quantum"
+    assert feed_settings_problem("ok", "Cat", FeedOptions {}).is_empty()
+    assert !feed_settings_problem("two\nlines", "", FeedOptions {}).is_empty()
+    assert !feed_settings_problem("", "", FeedOptions { show: "everything" }).is_empty()
+    assert !feed_settings_problem("", "", FeedOptions { every_minutes: 2 }).is_empty()
+    assert feed_settings_problem("", "", FeedOptions { every_minutes: 1440 }).is_empty()
+}
+
+test "feeds: keyword filters, text choice, intervals" {
+    assert keeps_title("Live: match report", [], category_keys("live"))  == false
+    assert keeps_title("Quantum news", category_keys("quantum, qubit"), [])
+    assert !keeps_title("Football news", category_keys("quantum, qubit"), [])
+    assert keeps_title("QUBIT record", category_keys("Qubit"), category_keys("live"))
+    let both = Item { summary: "short", content: "<p>long</p>" }
+    assert chosen_text(both, "") == "short"
+    assert chosen_text(both, "content") == "<p>long</p>"
+    assert chosen_text(both, "summary") == "short"
+    // A feed with only full content stores it as the summary; "summary" then keeps nothing.
+    let only = Item { summary: "<p>long</p>", content: "<p>long</p>" }
+    assert chosen_text(only, "summary").is_empty()
+    assert chosen_text(Item { summary: "s" }, "content") == "s"
+    assert feed_due(0, 0, 100)
+    assert !feed_due(1000, 60, 1000 + 30 * 60)
+    assert feed_due(1000, 60, 1000 + 59 * 60)
+}
+
+fn exercise_feed_settings(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let now = 1_766_000_000i64
+    let a = add_feed(mut db, "https://a.test/feed", now)?
+    let b = add_feed(mut db, "https://b.test/feed?key=s3cret", now)?
+    let c = add_feed(mut db, "https://c.test/feed", now)?
+    // Settings are saved and read back; unknown feeds are reported.
+    assert set_feed_settings(mut db, a, " Alpha ", "Physics", FeedOptions { images: false, exclude: "live" })?
+    assert !set_feed_settings(mut db, 9999, "", "", FeedOptions {})?
+    let fa = get_feed(mut db, a)? ?? fail StoreError { detail: "feed a missing" }
+    assert fa.name == "Alpha" && fa.category == "Physics" && !fa.options.images && fa.options.exclude == "live"
+    assert label_of(fa) == "Alpha"
+    // Options apply when storing: filtered titles are skipped, pictures dropped.
+    let n = store_items(mut db, a, [Item { guid: "1", title: "Live blog", image: "https://a.test/1.jpg" }, Item { guid: "2", title: "Qubits", image: "https://a.test/2.jpg" }], now)?
+    assert n == 1
+    let rows = list_items(mut db, ItemQuery { feed: a })?
+    assert rows.len() == 1 && rows[0].title == "Qubits" && rows[0].image.is_empty() && rows[0].feed_title == "Alpha"
+    // The secret-bearing feed is named by host everywhere.
+    let _ = store_items(mut db, b, [Item { guid: "x", title: "private" }], now)?
+    assert list_items(mut db, ItemQuery { feed: b })?[0].feed_title == "b.test"
+
+    // Smart stream: the Physics category plus feed c picked by hand.
+    let sid = save_smart_stream(mut db, "Science", "science", [c], "physics", "", "")?
+    let st = get_stream(mut db, sid)? ?? fail StoreError { detail: "stream missing" }
+    assert st.categories == "physics" && st.picked == [c]
+    assert st.feed_ids.contains(a) && st.feed_ids.contains(c) && !st.feed_ids.contains(b)
+    // A feed moved into the category joins; moved out, it leaves. Picked feeds stay.
+    assert set_feed_settings(mut db, b, "", "physics", FeedOptions {})?
+    assert (get_stream(mut db, sid)? ?? fail StoreError { detail: "x" }).feed_ids.contains(b)
+    assert set_feed_settings(mut db, a, "Alpha", "Other", FeedOptions {})?
+    let st2 = get_stream(mut db, sid)? ?? fail StoreError { detail: "x" }
+    assert !st2.feed_ids.contains(a) && st2.feed_ids.contains(b) && st2.feed_ids.contains(c)
+    // Picking a category feed by hand keeps it when it leaves the category.
+    let _ = save_smart_stream(mut db, "Science", "science", [b, c], "physics", "", "")?
+    assert set_feed_settings(mut db, b, "", "", FeedOptions {})?
+    let st3 = get_stream(mut db, sid)? ?? fail StoreError { detail: "x" }
+    assert st3.feed_ids.contains(b) && st3.picked.contains(b)
+    assert list_categories(mut db)? == ["Other"]
+    // Unread counts follow category members.
+    let counts = stream_unread_counts(mut db)?
+    assert counts.len() == 1
+    st3.feed_ids.len().to_i64()
+}
+
+test "feeds: settings, filters and smart streams in the store" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna")?
+        let path = std.path.join(dir.path(), "rss.db")
+        let outcome = try {
+            let db = open_store(path)?
+            let r = try exercise_feed_settings(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        assert outcome? == 2
+    }
+}

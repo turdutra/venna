@@ -1,0 +1,80 @@
+namespace venna
+
+fn exercise_stream_taste(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let now = 1_766_000_000i64
+    let chess = add_feed(mut db, "https://chess.test/feed", now)?
+    let news = add_feed(mut db, "https://news.test/feed?token=s3cret", now)?
+    let _ = store_items(mut db, chess, [Item { guid: "c1", title: "Opening theory" }, Item { guid: "c2", title: "Endgame study" }, Item { guid: "c3", title: "Sponsored chess" }], now)?
+    let _ = store_items(mut db, news, [Item { guid: "n1", title: "Election results" }, Item { guid: "n2", title: "Weather" }], now)?
+    let sc = save_smart_stream(mut db, "Chess", "chess", [chess], "", "", "sponsored")?
+    let sn = save_smart_stream(mut db, "News", "news", [news], "", "", "")?
+    let c_items = list_items(mut db, ItemQuery { feed: chess })?
+    let n_items = list_items(mut db, ItemQuery { feed: news })?
+    // Votes count where the item's feed is: a chess vote trains Chess (and General), never News.
+    assert set_vote(mut db, c_items[0].id, 1, now)?
+    assert set_vote(mut db, n_items[0].id, -1, now)?
+    assert vote_count_in(mut db, sc)? == 1 && vote_count_in(mut db, sn)? == 1 && vote_count_in(mut db, 0)? == 2
+    let cv = all_votes_in(mut db, sc, 10)?
+    assert cv.len() == 1 && cv[0].vote == 1 && cv[0].feed == "chess.test"
+    let nv = all_votes_in(mut db, sn, 10)?
+    assert nv.len() == 1 && nv[0].feed == "news.test" && !nv[0].feed.contains("s3cret")
+
+    // No stream profile yet: the stream is judged by the general scores.
+    assert !has_stream_profile(mut db, sc)?
+    assert streams_with_profiles(mut db)?.is_empty()
+    let p = save_profile_for(mut db, sc, "Likes: endgames", "you", now)?
+    assert p.version == 1 && p.text == "Likes: endgames"
+    assert load_profile(mut db)?.version == 0
+    assert has_stream_profile(mut db, sc)? && streams_with_profiles(mut db)? == [sc]
+
+    // Unscored items of the stream skip what its filters hide.
+    let todo = unscored_in_stream(mut db, sc, 0, 10)?
+    assert todo.len() == 2
+    for it in todo { assert !it.title.contains("Sponsored") }
+    set_stream_score(mut db, sc, todo[0].id, 90, p.version, "m")?
+    set_stream_score(mut db, sc, todo[1].id, 10, p.version, "m")?
+    assert unscored_in_stream(mut db, sc, 0, 10)?.is_empty()
+    // The general score of the same item is something else entirely.
+    set_score(mut db, todo[1].id, 95, 0, "m")?
+    let fy = list_items(mut db, ItemQuery { stream: sc, min_score: 60 })?
+    assert fy.len() == 1 && fy[0].id == todo[0].id && fy[0].score == 90
+    let all_general = list_items(mut db, ItemQuery { min_score: 60 })?
+    assert all_general.len() == 1 && all_general[0].id == todo[1].id && all_general[0].score == 95
+    // News has no profile: its For you uses general scores.
+    set_score(mut db, n_items[1].id, 70, 0, "m")?
+    assert list_items(mut db, ItemQuery { stream: sn, min_score: 60 })?.len() == 1
+
+    // A new version re-scores unread items; an empty profile hands the stream back to General.
+    let _ = save_profile_for(mut db, sc, "Likes: openings", "you", now)?
+    assert unscored_in_stream(mut db, sc, 0, 10)?.len() == 2
+    let _ = save_profile_for(mut db, sc, "", "you", now)?
+    assert !has_stream_profile(mut db, sc)?
+    // Deleting a stream removes its profile and scores.
+    let _ = save_profile_for(mut db, sn, "Likes: elections", "you", now)?
+    set_stream_score(mut db, sn, n_items[0].id, 50, 1, "m")?
+    delete_stream(mut db, sn)?
+    assert get_stream_profile(mut db, sn)?.1 == 0
+    assert streams_with_profiles(mut db)?.is_empty()
+    1
+}
+
+test "taste: one profile per stream, votes by feed, scores apart" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("venna")?
+        let path = std.path.join(dir.path(), "rss.db")
+        let outcome = try {
+            let db = open_store(path)?
+            let r = try exercise_stream_taste(mut db)
+            bsqlite.Database.close(move db)
+            r?
+        }
+        dir.close()?
+        assert outcome? == 1
+    }
+}
+
+test "taste: the writer prompt carries names, never feed addresses" {
+    let votes: Vec<VotedItem> = [VotedItem { vote: 1, title: "Endgame study", feed: "chess.test", opened: true }]
+    let prompt = writer_prompt(votes, "")
+    assert prompt.contains("Endgame study (chess.test)")
+}

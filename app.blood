@@ -19,6 +19,10 @@ pub struct Settings {
     pub open_secret: str = ""
     /// The login account (made on /setup); loaded for each request.
     pub account: Account = Account {}
+    /// Secret parts of every feed address (privacy.blood); loaded for each request.
+    pub secrets: Vec<str> = []
+    /// False when the secrets could not be read: then nothing goes to an agent or an LLM.
+    pub secrets_ok: bool = true
 }
 
 priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
@@ -46,7 +50,8 @@ pub struct PollResult {
 
 /// Fetch and store one feed. The lock is not held while downloading.
 pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> PollResult needs { DiscoverNeeds } {
-    let v = Shared.with_mutex(db) { mut d => feed_validators(mut d, id) ?? Validators {} }
+    let (v, recipe, page_json) = Shared.with_mutex(db) { mut d => (feed_validators(mut d, id) ?? Validators {}, feed_recipe(mut d, id) ?? Recipe {}, feed_page_rule(mut d, id) ?? "") }
+    let page = parse_page_rule(page_json)
     // .Ok(None): unchanged since the last download (304).
     let wait: i64 = 0
     let parsed: Result<Option<(Feed, str, str)>, str> = try {
@@ -54,7 +59,9 @@ pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> Poll
         if got.not_modified { .Ok(.None) }
         else {
             let Fetched { body, etag, last_modified, .. } = move got
-            .Ok(.Some((parse(body)?, etag, last_modified)))
+            // A web page is read with its rule; everything else is RSS/Atom.
+            let feed = if page_json.is_empty() { parse(body)? } else { page_feed(body, page, url) }
+            .Ok(.Some((feed, etag, last_modified)))
         }
     } catch {
         FetchFailed { detail, retry_after } => {
@@ -66,6 +73,8 @@ pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> Poll
     let now = now_s()
     Shared.with_mutex(db) { mut d =>
         let outcome = try {
+            // Unsubscribed while downloading: storing now would leave items without a feed (and its guard).
+            if get_feed(mut d, id)? is .None { return PollResult { feed_id: id, new_items: 0, error: "unsubscribed" } }
             set_retry_at(mut d, id, if wait > 0 { now + wait } else { 0 })?
             match move parsed {
                 .Ok(.None) => {
@@ -73,19 +82,24 @@ pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> Poll
                     PollResult { feed_id: id, new_items: 0, error: "" }
                 },
                 .Ok(.Some((feed, etag, last_modified))) => {
-                    let n = store_items(mut d, id, feed.items, now)?
+                    let n = store_items(mut d, id, apply_recipe(recipe, feed.items), now)?
                     record_fetch(mut d, id, plain_text(feed.title), feed.link, "", now)?
                     record_validators(mut d, id, etag, last_modified, now)?
                     PollResult { feed_id: id, new_items: n, error: "" }
                 },
                 .Err(why) => {
                     record_fetch(mut d, id, "", "", why, now)?
-                    PollResult { feed_id: id, new_items: 0, error: why }
+                    PollResult { feed_id: id, new_items: 0, error: hide_urls(why) }
                 },
             }
         } catch { StoreError { detail } => PollResult { feed_id: id, new_items: 0, error: "database: $detail" } }
         outcome
     }
+}
+
+/// A feed with its own interval is due once that much time (less a minute of slack) has passed.
+pub fn feed_due(last_fetch: i64, every_minutes: i64, now: i64) -> bool {
+    every_minutes <= 0 || now - last_fetch >= every_minutes * 60 - 60
 }
 
 priv fn poll_lane(db: Shared<Mutex<bsqlite.Database>>, feeds: Vec<FeedRow>, next: std.sync.Atomic<u64>) -> Vec<PollResult> needs { DiscoverNeeds } {
@@ -99,12 +113,17 @@ priv fn poll_lane(db: Shared<Mutex<bsqlite.Database>>, feeds: Vec<FeedRow>, next
 }
 
 /// Poll every feed once, then apply the retention rules.
-pub fn poll_all(db: Shared<Mutex<bsqlite.Database>>, s: Settings) -> Vec<PollResult> needs { DiscoverNeeds, std.tasks.Tasks } {
-    // Feeds whose server asked us to wait (Retry-After) sit this round out.
+pub fn poll_all(db: Shared<Mutex<bsqlite.Database>>, s: Settings, scheduled: bool) -> Vec<PollResult> needs { DiscoverNeeds, std.tasks.Tasks } {
+    // Feeds whose server asked us to wait (Retry-After) sit this round out, and in scheduled rounds
+    // so do feeds with their own, longer interval that are not due yet.
     let now0 = now_s()
     let all_feeds = Shared.with_mutex(db) { mut d => list_feeds(mut d) ?? [] }
     let feeds: Vec<FeedRow> = []
-    for f in move all_feeds { if f.retry_at <= now0 { feeds.push(f) } }
+    for f in move all_feeds {
+        if f.retry_at > now0 { continue }
+        if scheduled && !feed_due(f.last_fetch, f.options.every_minutes, now0) { continue }
+        feeds.push(f)
+    }
     // Six lanes take the next feed in turn: a dead server delays its own lane, not the round.
     let next = std.sync.Atomic.new<u64>(0)
     let out: Vec<PollResult> = scope {
@@ -146,7 +165,7 @@ priv fn poll_forever(db: Shared<Mutex<bsqlite.Database>>, base: Settings) needs 
             std.time.sleep(std.time.seconds(60))
             continue
         }
-        let results = poll_all(db, s)
+        let results = poll_all(db, s, true)
         Shared.with_mutex(db) { mut d => let _ = try meta_set(mut d, "poll_since", "0") }
         let new_items: u64 = 0
         let failed: u64 = 0
@@ -213,6 +232,15 @@ priv const PUT_ACCOUNT: u32 = 50
 priv const MCP: u32 = 51
 priv const MCP_NO_STREAM: u32 = 52
 priv const LOGOUT_ALL: u32 = 53
+priv const UPDATE_FEED: u32 = 54
+priv const SUGGEST_RECIPE: u32 = 55
+priv const PREVIEW_RECIPE: u32 = 56
+priv const SAVE_RECIPE: u32 = 57
+priv const SUGGEST_PAGE: u32 = 58
+priv const PREVIEW_PAGE: u32 = 59
+priv const ADD_PAGE: u32 = 60
+priv const SAVE_PAGE_RULE: u32 = 61
+priv const UI_FEED: u32 = 29
 priv const GET_SETTINGS: u32 = 48
 priv const PUT_SETTINGS: u32 = 49
 
@@ -222,6 +250,14 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Get, path: "/api/feeds", id: FEEDS },
         Route { method: .Post, path: "/api/feeds", id: ADD_FEED },
         Route { method: .Delete, path: "/api/feeds/{id}", id: DELETE_FEED },
+        Route { method: .Put, path: "/api/feeds/{id}", id: UPDATE_FEED },
+        Route { method: .Post, path: "/api/feeds/{id}/recipe/suggest", id: SUGGEST_RECIPE },
+        Route { method: .Post, path: "/api/feeds/{id}/recipe/preview", id: PREVIEW_RECIPE },
+        Route { method: .Put, path: "/api/feeds/{id}/recipe", id: SAVE_RECIPE },
+        Route { method: .Put, path: "/api/feeds/{id}/page-rule", id: SAVE_PAGE_RULE },
+        Route { method: .Post, path: "/api/pages/suggest", id: SUGGEST_PAGE },
+        Route { method: .Post, path: "/api/pages/preview", id: PREVIEW_PAGE },
+        Route { method: .Post, path: "/api/pages", id: ADD_PAGE },
         Route { method: .Post, path: "/api/feeds/{id}/refresh", id: REFRESH_FEED },
         Route { method: .Get, path: "/api/items", id: ITEMS },
         Route { method: .Post, path: "/api/items/{id}/read", id: SET_READ },
@@ -230,6 +266,7 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Get, path: "/api/widget", id: WIDGET },
         Route { method: .Get, path: "/", id: UI_HOME },
         Route { method: .Get, path: "/feeds", id: UI_FEEDS },
+        Route { method: .Get, path: "/feeds/{id}", id: UI_FEED },
         Route { method: .Get, path: "/streams", id: UI_STREAMS },
         Route { method: .Get, path: "/taste", id: UI_TASTE },
         Route { method: .Get, path: "/settings", id: UI_SETTINGS },
@@ -304,13 +341,38 @@ priv struct Wish { wish: str = "" }
 priv struct ReadAll { stream: i64 = 0, feed: i64 = 0, before: i64 = 0, ids: Vec<i64> = [] }
 
 @derive(std.Json)
-priv struct NewStream { name: str, feed_ids: Vec<i64> = [], include: str = "", exclude: str = "" }
+priv struct NewStream { name: str, feed_ids: Vec<i64> = [], categories: str = "", include: str = "", exclude: str = "" }
+
+/// A page to read: by address (before subscribing) or by feed id (an existing page feed).
+@derive(std.Json)
+priv struct PageAsk { url: str = "", feed_id: i64 = 0, wish: str = "", rule: PageRule = PageRule {} }
+
+@derive(std.Json)
+priv struct PageAnswer { rule: PageRule, preview: Vec<PagePreview>, items: u64, title: str }
+
+@derive(std.Json)
+priv struct RecipeAsk { wish: str = "", recipe: Recipe = Recipe {} }
+
+@derive(std.Json)
+priv struct RecipeAnswer { recipe: Recipe, preview: Vec<RecipePreview>, items: u64 }
+
+@derive(std.Json)
+priv struct FeedEdit { name: str = "", category: str = "", options: FeedOptions = FeedOptions {} }
 
 @derive(std.Json)
 priv struct Count { count: i64 }
 
 @derive(std.Json)
 priv struct Created { id: i64, slug: str = "", poll: Option<PollResult> = .None }
+
+/// `?stream=<id>`: whose taste profile a request is about (0: the general one). The stream must exist.
+priv fn taste_scope(db: Shared<Mutex<bsqlite.Database>>, req: http.Request) -> i64 needs { std.sys.Fs } fails { Problem, StoreError } {
+    let sid = id_query(query(req, "stream"))
+    if sid == 0 { return 0 }
+    let found = Shared.with_mutex(db) { mut d => get_stream(mut d, sid)?.is_some() }
+    if !found { fail Problem { status: 404, message: "no stream $sid" } }
+    sid
+}
 
 priv fn id_param(req: http.Request) -> i64 fails { Problem, StoreError } {
     let raw = param(req, 0)
@@ -343,7 +405,119 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     needs { DiscoverNeeds, std.tasks.Tasks, std.sys.Stdio } fails { Problem, StoreError }
 {
     if route == FEEDS {
-        return http.Response.json(200, Shared.with_mutex(db) { mut d => list_feeds(mut d)? })
+        let feeds = Shared.with_mutex(db) { mut d => list_feeds(mut d)? }
+        // The API token may sit in an agent: it gets each feed's host, never the address (it may hold a secret).
+        if !logged_in(req, s, now_s()) {
+            for f in mut feeds {
+                f.title = label_of(f)
+                f.url = feed_host(f.url)
+                f.last_error = shorten(hide_urls(f.last_error), 300)
+                // A page feed's site is its address; an RSS channel link often repeats the token.
+                f.site = ""
+                f.recipe = ""
+                f.page_rule = ""
+            }
+        }
+        return http.Response.json(200, feeds)
+    }
+    if route == SUGGEST_RECIPE || route == PREVIEW_RECIPE {
+        let id = id_param(req)?
+        let ask: RecipeAsk = body(req)?
+        if ask.wish.len() > 2000 { fail Problem { status: 422, message: "the request is limited to 2000 bytes" } }
+        let f = Shared.with_mutex(db) { mut d => get_feed(mut d, id)? }
+        let .Some(feed) = f else { fail Problem { status: 404, message: "no feed $id" } }
+        // A fresh, full download: the sample shows what the feed sends, before any recipe.
+        let public_only = Shared.with_mutex(db) { mut d => feed_validators(mut d, id)?.public_only }
+        let parsed = try { parse(fetch_feed(feed.url, Validators { public_only })?.body)? } catch {
+            FetchFailed { detail, .. } => fail Problem { status: 502, message: detail },
+            ParseError { detail } => fail Problem { status: 502, message: detail },
+        }
+        let recipe = if route == PREVIEW_RECIPE {
+            let why = recipe_problem(ask.recipe)
+            if !why.is_empty() { fail Problem { status: 422, message: why } }
+            ask.recipe.clone()
+        } else {
+            if !llm_ready(s.scoring.chat) { fail Problem { status: 409, message: "no LLM set up: choose one in Settings" } }
+            let current = Shared.with_mutex(db) { mut d => feed_recipe(mut d, id)? }
+            // The sample has no address and its links are placeholders; llm_ask redacts again.
+            let prompt = recipe_prompt(recipe_sample(parsed.title, parsed.items), ask.wish, current)
+            let answer = try { llm_ask(s.scoring.chat, RECIPE_SYSTEM, prompt)? } catch { LlmError { detail } => fail Problem { status: 502, message: detail } }
+            match recipe_from_answer(answer) {
+                .Ok(r) => r,
+                .Err(why) => fail Problem { status: 502, message: why },
+            }
+        }
+        return http.Response.json(200, RecipeAnswer { preview: recipe_preview(recipe, parsed.items), items: parsed.items.len(), recipe })
+    }
+    if route == SUGGEST_PAGE || route == PREVIEW_PAGE {
+        let ask: PageAsk = body(req)?
+        if ask.wish.len() > 2000 { fail Problem { status: 422, message: "the request is limited to 2000 bytes" } }
+        let url = if ask.feed_id != 0 {
+            let f = Shared.with_mutex(db) { mut d => get_feed(mut d, ask.feed_id)? }
+            let .Some(feed) = f else { fail Problem { status: 404, message: "no feed ${ask.feed_id}" } }
+            feed.url.clone()
+        } else { ask.url.trim() }
+        if !is_url(url) { fail Problem { status: 422, message: "url must start with http:// or https://" } }
+        let got = try { fetch_feed(url, Validators {})? } catch { FetchFailed { detail, .. } => fail Problem { status: 502, message: detail } }
+        let dom = parse_html(std.text.from_utf8_lossy(got.body))
+        let rule = if route == PREVIEW_PAGE {
+            let why = page_rule_problem(ask.rule)
+            if !why.is_empty() { fail Problem { status: 422, message: why } }
+            ask.rule.clone()
+        } else {
+            if !llm_ready(s.scoring.chat) { fail Problem { status: 409, message: "no LLM set up: choose one in Settings" } }
+            // The outline has no address and its links are placeholders; llm_ask redacts again.
+            let chat = s.scoring.chat.clone()
+            // This address may not be subscribed yet, so its secrets are not in the list.
+            for x in secret_parts(url) { chat.secrets.push(x.clone()) }
+            let prompt = page_prompt(page_outline(dom, url, 14_000), ask.wish)
+            let answer = try { llm_ask(chat, PAGE_SYSTEM, prompt)? } catch { LlmError { detail } => fail Problem { status: 502, message: detail } }
+            match page_rule_from_answer(answer) {
+                .Ok(r) => r,
+                .Err(why) => fail Problem { status: 502, message: why },
+            }
+        }
+        let items = page_items(dom, rule, url)
+        return http.Response.json(200, PageAnswer { preview: page_preview(items), items: items.len(), title: page_title(dom), rule })
+    }
+    if route == ADD_PAGE {
+        let ask: PageAsk = body(req)?
+        let url = ask.url.trim()
+        if !is_url(url) { fail Problem { status: 422, message: "url must start with http:// or https://" } }
+        let why = page_rule_problem(ask.rule)
+        if !why.is_empty() { fail Problem { status: 422, message: why } }
+        let now = now_s()
+        let id = Shared.with_mutex(db) { mut d => add_page_feed(mut d, url, std.json.encode(ask.rule), now)? }
+        let first = poll_feed(db, id, url)
+        return http.Response.json(201, Created { id, poll: .Some(first) })
+    }
+    if route == SAVE_PAGE_RULE {
+        let id = id_param(req)?
+        let ask: PageAsk = body(req)?
+        let why = page_rule_problem(ask.rule)
+        if !why.is_empty() { fail Problem { status: 422, message: why } }
+        let found = Shared.with_mutex(db) { mut d => set_page_rule(mut d, id, std.json.encode(ask.rule))? }
+        if !found { fail Problem { status: 404, message: "no feed $id" } }
+        return http.Response.no_content()
+    }
+    if route == SAVE_RECIPE {
+        let id = id_param(req)?
+        let ask: RecipeAsk = body(req)?
+        let why = recipe_problem(ask.recipe)
+        if !why.is_empty() { fail Problem { status: 422, message: why } }
+        let json = if recipe_is_empty(ask.recipe) { "" } else { std.json.encode(ask.recipe) }
+        let found = Shared.with_mutex(db) { mut d => set_recipe(mut d, id, json)? }
+        if !found { fail Problem { status: 404, message: "no feed $id" } }
+        return http.Response.no_content()
+    }
+    if route == UPDATE_FEED {
+        let id = id_param(req)?
+        let e: FeedEdit = body(req)?
+        let why = feed_settings_problem(e.name.trim(), clean_category(e.category), e.options)
+        if !why.is_empty() { fail Problem { status: 422, message: why } }
+        let found = Shared.with_mutex(db) { mut d => set_feed_settings(mut d, id, e.name, e.category, e.options)? }
+        if !found { fail Problem { status: 404, message: "no feed $id" } }
+        return http.Response.no_content()
     }
     if route == ADD_FEED {
         let nf: NewFeed = body(req)?
@@ -409,22 +583,26 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         return http.Response.text(200, json).with_content_type("application/json")
     }
     if route == PROFILE {
-        return http.Response.json(200, Shared.with_mutex(db) { mut d => load_profile(mut d)? })
+        let sid = taste_scope(db, req)?
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => load_profile_for(mut d, sid)? })
     }
     if route == SAVE_PROFILE {
+        let sid = taste_scope(db, req)?
         let np: NewProfile = body(req)?
+        if np.text.len() > 20_000 { fail Problem { status: 422, message: "the profile is limited to 20000 bytes" } }
         let now = now_s()
-        return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, np.text, "you", now)? })
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile_for(mut d, sid, np.text, "you", now)? })
     }
     if route == GEN_PROFILE {
-        let text = try { write_profile(db, s.scoring)? } catch {
+        let sid = taste_scope(db, req)?
+        let text = try { write_profile(db, s.scoring, sid)? } catch {
             ScoreError { detail } => fail Problem { status: 502, message: detail },
             _ => ?,
         }
         if flag(query(req, "save")) {
             let now = now_s()
             let by = "llm:${s.scoring.chat.model}"
-            return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile(mut d, text, by, now)? })
+            return http.Response.json(200, Shared.with_mutex(db) { mut d => save_profile_for(mut d, sid, text, by, now)? })
         }
         return http.Response.json(200, Draft { text })
     }
@@ -504,8 +682,9 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         }
     }
     if route == SCORING {
+        let sid = taste_scope(db, req)?
         let now = now_s()
-        return http.Response.json(200, Shared.with_mutex(db) { mut d => scoring_status(mut d, s.scoring, now)? })
+        return http.Response.json(200, Shared.with_mutex(db) { mut d => scoring_status_for(mut d, s.scoring, now, sid)? })
     }
     if route == SCORE_NOW {
         let reset = flag(query(req, "reset"))
@@ -518,7 +697,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         let now = now_s()
         let free = Shared.with_mutex(db) { mut d => claim_job(mut d, "poll_since", now)? }
         if !free { fail Problem { status: 409, message: "a poll round is already running" } }
-        let results = poll_all(db, s)
+        let results = poll_all(db, s, false)
         Shared.with_mutex(db) { mut d => meta_set(mut d, "poll_since", "0")? }
         return http.Response.json(200, results)
     }
@@ -535,7 +714,11 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
             offset: std.num.min(num(query(req, "offset"), 0), MAX_OFFSET),
             now: now_s(),
         }
-        return http.Response.json(200, Shared.with_mutex(db) { mut d => list_items(mut d, q)? })
+        let browser = logged_in(req, s, now_s())
+        return http.Response.json(200, Shared.with_mutex(db) { mut d =>
+            let rows = list_items(mut d, q)?
+            if browser { rows } else { agent_matches(agent_rows(rows, feed_guards(mut d)?), q.search) }
+        })
     }
     if route == SET_READ || route == SET_STAR {
         let id = id_param(req)?
@@ -578,7 +761,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         let ns: NewStream = body(req)?
         if ns.name.trim().is_empty() { fail Problem { status: 422, message: "name is required" } }
         let slug = slugify(ns.name)
-        let id = Shared.with_mutex(db) { mut d => save_stream(mut d, ns.name.trim(), slug, ns.feed_ids, ns.include, ns.exclude)? }
+        let id = Shared.with_mutex(db) { mut d => save_smart_stream(mut d, ns.name.trim(), slug, ns.feed_ids, ns.categories, ns.include, ns.exclude)? }
         return http.Response.json(201, Created { id, slug })
     }
     if route == DELETE_STREAM {
@@ -605,6 +788,8 @@ priv fn serve_stream(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http
         let q = ItemQuery { stream: stream.id, unread_only: unread, limit, now: now_s() }
         (stream.name.clone(), Shared.with_mutex(db) { mut d => list_items(mut d, q)? })
     }
+    // Served streams are public: links of private feeds are cleaned like an agent's.
+    let items = Shared.with_mutex(db) { mut d => agent_rows(items, feed_guards(mut d)?) }
     let self_url = "${s.public_url}/streams/$file"
     if atom {
         http.Response.text(200, render_atom(name, self_url, s.public_url, items, now_s(), s.open_secret)).with_content_type("application/atom+xml; charset=utf-8")
@@ -614,12 +799,25 @@ priv fn serve_stream(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http
 }
 
 /// `/open/<id>`: mark read, then send the browser to the article.
-priv fn open_item(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http.Request) -> http.Response needs { std.sys.Fs } fails { Problem, StoreError } {
+priv fn open_item(s: Settings, db: Shared<Mutex<bsqlite.Database>>, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock } fails { Problem, StoreError } {
     let id = id_param(req)?
     // Only links Venna handed out work: guessing ids gives nothing.
     if !open_sig_ok(s.open_secret, id, query(req, "s") ?? "") { fail Problem { status: 404, message: "no item $id" } }
     let found = Shared.with_mutex(db) { mut d => open_item_link(mut d, id)? }
-    let .Some(link) = found else { fail Problem { status: 404, message: "no item $id" } }
+    let .Some(raw) = found else { fail Problem { status: 404, message: "no item $id" } }
+    // The signed link is in public streams and the widget: without your session the target is cleaned
+    // like any agent's link, and a withheld one asks for a login instead of showing the address.
+    let link = if logged_in(req, s, now_s()) { raw } else {
+        let guard = Shared.with_mutex(db) { mut d => item_guard(mut d, id)? }
+        let clean = agent_link(raw, guard)
+        if clean == raw { raw } else {
+            // A private item opened without your session (a public stream, Homarr on another host, a phone
+            // reader): no address in the answer. Venna's own page links back here; that click is same-site,
+            // so a browser logged in to Venna sends its session and gets the article.
+            if flag(query(req, "go")) { return see_other("/login") }
+            return http.Response.html(200, open_private_page("/open/$id?s=${open_sig(s.open_secret, id)}&go=1")).with_header("Cache-Control", "no-store")
+        }
+    }
     // Marked read either way; an item without a web link leads back to the reader.
     http.Response.empty(302).with_header("Location", if link.is_empty() { "/" } else { link }).with_header("Cache-Control", "no-store")
 }
@@ -650,6 +848,10 @@ priv fn needs_session(route: u32) -> bool {
     route == GET_SETTINGS || route == PUT_SETTINGS || route == PUT_ACCOUNT || route == LOGOUT_ALL
         || route == DELETE_FEED || route == DELETE_STREAM || route == SAVE_STREAM || route == OPML_IMPORT
         || route == SAVE_PROFILE || route == GEN_PROFILE || route == SUGGEST || route == SCORE_NOW
+        // Feed addresses may carry secret tokens: only you (in the browser) see or change them.
+        || route == UPDATE_FEED || route == OPML_EXPORT
+        || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SAVE_RECIPE
+        || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE || route == SAVE_PAGE_RULE
 }
 
 priv fn see_other(to: str) -> http.Response {
@@ -716,14 +918,23 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
     if !logged_in(req, s, now) { return see_other("/login") }
     let now = now_s()
     let page = if route == UI_FEEDS {
-        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now)? }
+        let writer = llm_ready(s.scoring.chat)
+        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now, writer)? }
+    } else if route == UI_FEED {
+        let id = std.num.parse_i64(param(req, 0)) ?? 0
+        let fresh = flag(query(req, "new"))
+        let writer = llm_ready(s.scoring.chat)
+        let p = Shared.with_mutex(db) { mut d => feed_page(mut d, id, fresh, now, writer)? }
+        let .Some(html) = move p else { return see_other("/feeds") }
+        html
     } else if route == UI_BROWSE {
         let writer = llm_ready(s.scoring.chat)
         Shared.with_mutex(db) { mut d => browse_page(mut d, writer)? }
     } else if route == UI_SETTINGS {
         Shared.with_mutex(db) { mut d => settings_page(mut d, s)? }
     } else if route == UI_TASTE {
-        Shared.with_mutex(db) { mut d => taste_page(mut d, s, now)? }
+        let sid = id_query(query(req, "stream"))
+        Shared.with_mutex(db) { mut d => taste_page(mut d, s, now, sid)? }
     } else if route == UI_STREAMS {
         Shared.with_mutex(db) { mut d => streams_page(mut d, s)? }
     } else {
@@ -738,6 +949,7 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
 priv fn is_slow(route: u32) -> bool {
     route == DISCOVER || route == SUGGEST || route == POLL || route == REFRESH_FEED || route == ADD_FEED
         || route == HN_COMMENTS || route == GEN_PROFILE || route == SCORE_NOW
+        || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE
 }
 
 /// Password checks (Argon2id, about 19 MB and 25 ms each) have slots of their own, so slow downloads
@@ -774,6 +986,19 @@ priv fn take_slot(slots: Shared<std.sync.Atomic<u64>>) -> bool {
 
 priv fn give_slot(slots: Shared<std.sync.Atomic<u64>>) {
     let _ = Shared.with(slots) { (a: std.sync.Atomic<u64>) -> u64 => a.fetch_sub(1, std.sync.Ordering.AcqRel) }
+}
+
+/// The response with every feed secret replaced by "[private]".
+priv fn redact_reply(move r: http.Response, secrets: Vec<str>) -> http.Response {
+    if secrets.is_empty() { return r }
+    let text = match r.body {
+        .Text(t) => t.clone(),
+        .Bytes(b) => std.text.from_utf8_lossy(b.view_of()),
+        .Empty => return r,
+    }
+    if !leaks(text, secrets) { return r }
+    r.body = .Text(redact(text, secrets))
+    r
 }
 
 priv fn is_public(route: u32) -> bool {
@@ -825,6 +1050,12 @@ priv layer Rss(base: Settings, db: Shared<Mutex<bsqlite.Database>>, slow: Shared
             },
         }
         if limited { if pw { give_slot(checks) } else { give_slot(slow) } }
+        // Backstop: answers to the bearer token (agents, MCP, Homarr) and public served streams never
+        // carry a secret part of a feed address. Only your browser session sees addresses.
+        if route == SERVE_STREAM || route == OPEN || (!is_public(route) && !logged_in(req, settings, now_s())) {
+            reply = if settings.secrets_ok { redact_reply(move reply, settings.secrets) }
+                else { error(503, "Venna could not check its feed addresses for secrets; try again shortly") }
+        }
         http.Outcome.Reply(harden(reply))
     }
 }

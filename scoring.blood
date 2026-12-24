@@ -33,9 +33,9 @@ pub struct ScoreError { pub detail: str }
 
 /// Item text kept short: the title carries most of the signal, the snippet disambiguates.
 pub fn item_line(it: ItemRow) -> str {
-    let sum = one_line(shorten(plain_text(it.summary), 220))
+    let sum = one_line(shorten(hide_urls(plain_text(it.summary)), 220))
     let src = one_line(shorten(plain_text(it.feed_title), 100))
-    let title = one_line(shorten(plain_text(it.title), 300))
+    let title = one_line(shorten(hide_urls(plain_text(it.title)), 300))
     if sum.is_empty() { "$title (source: $src)" } else { "$title (source: $src) — $sum" }
 }
 
@@ -88,7 +88,15 @@ pub fn decide_batch(c: ScoringConfig, state: str, items: Vec<ItemRow>) -> Vec<(i
             criteria: NoulCriteria { r#true: "They would likely open it or rate it thumbs up", r#false: "They would skip it or rate it thumbs down" },
         })
     }
-    let body = DecisionRequest { model: c.decisions_model.clone(), state: state.clone(), questions: qs }
+    // No feed address secret ever reaches a model.
+    if !c.chat.secrets_ok { fail ScoreError { detail: "feed addresses could not be checked for secrets; nothing was sent" } }
+    let guarded: Map<str, Question> = Map.new()
+    for k in qs.keys_view() {
+        let q = qs.lookup(k) ?? Question { instructions: "", criteria: NoulCriteria { r#true: "", r#false: "" } }
+        q.instructions = redact(q.instructions, c.chat.secrets)
+        guarded.insert(k.clone(), q)
+    }
+    let body = DecisionRequest { model: c.decisions_model.clone(), state: redact(state, c.chat.secrets), questions: guarded }
     let req = try {
         http.ClientRequest.post(decisions_endpoint(c.decisions_url))
             .with_header("Authorization", if c.decisions_key.is_empty() { "Bearer none" } else { "Bearer ${c.decisions_key}" })?
@@ -168,8 +176,13 @@ pub fn judge_model(c: ScoringConfig) -> str {
 }
 
 pub fn scoring_status(mut db: bsqlite.Database, c: ScoringConfig, now: i64) -> ScoringStatus needs { std.sys.Fs } fails { StoreError } {
-    let p = load_profile(mut db)?
-    let votes = vote_count(mut db)?
+    scoring_status_for(mut db, c, now, 0)?
+}
+
+/// The status as seen from one stream's profile (0: the general one).
+pub fn scoring_status_for(mut db: bsqlite.Database, c: ScoringConfig, now: i64, stream: i64) -> ScoringStatus needs { std.sys.Fs } fails { StoreError } {
+    let p = load_profile_for(mut db, stream)?
+    let votes = vote_count_in(mut db, stream)?
     ScoringStatus {
         profile_version: p.version,
         profile_empty: p.text.is_empty(),
@@ -204,23 +217,56 @@ pub fn score_round(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now: i
     needs { http.Client, std.sys.Fs } fails { StoreError }
 {
     if c.kind is .Off { return 0 }
-    let (has_profile, used) = Shared.with_mutex(db) { mut d => (!load_profile(mut d)?.text.is_empty(), std.num.parse_i64(meta_get(mut d, today_key(now))?) ?? 0) }
-    if !has_profile { return 0 }
-    let budget = c.daily_requests - used
-    if budget <= 0 { return 0 }
+    // Streams with their own profile first, then the general profile; one daily budget for all.
+    let (scopes, used) = Shared.with_mutex(db) { mut d =>
+        let ids = streams_with_profiles(mut d)?
+        if !load_profile(mut d)?.text.is_empty() { ids.push(0) }
+        (ids, std.num.parse_i64(meta_get(mut d, today_key(now))?) ?? 0)
+    }
+    if scopes.is_empty() { return 0 }
+    if c.daily_requests - used <= 0 { return 0 }
     let claimed = Shared.with_mutex(db) { mut d => claim(mut d, now)? }
     if !claimed { return -1 }
-    let outcome = try score_batches(db, c, now, budget)
+    let outcome = try score_scopes(db, c, now, scopes)
     Shared.with_mutex(db) { mut d => meta_set(mut d, "scoring_since", "0")? }
     outcome?
 }
 
-priv fn score_batches(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now: i64, budget: i64) -> i64
+priv fn score_scopes(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now: i64, scopes: Vec<i64>) -> i64
     needs { http.Client, std.sys.Fs } fails { StoreError }
 {
-    let (profile, todo) = Shared.with_mutex(db) { mut d =>
-        (load_profile(mut d)?, unscored_items(mut d, now - 3 * 86400, c.batch * budget.to_u64())?)
+    let total: i64 = 0
+    let error = ""
+    for stream in scopes {
+        let used = Shared.with_mutex(db) { mut d => std.num.parse_i64(meta_get(mut d, today_key(now))?) ?? 0 }
+        let budget = c.daily_requests - used
+        if budget <= 0 { break }
+        let (n, why) = score_batches(db, c, now, budget, stream)?
+        total = total + n
+        if !why.is_empty() {
+            error = why
+            break
+        }
     }
+    Shared.with_mutex(db) { mut d =>
+        meta_set(mut d, "scoring_error", error)?
+        meta_set(mut d, "scored_last_round", "$total")?
+    }
+    total
+}
+
+/// Score one scope's new items: (how many got a score, the error that stopped it or "").
+priv fn score_batches(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now: i64, budget: i64, stream: i64) -> (i64, str)
+    needs { http.Client, std.sys.Fs } fails { StoreError }
+{
+    let since = now - 3 * 86400
+    let (secrets, profile, todo) = Shared.with_mutex(db) { mut d =>
+        let want = c.batch * budget.to_u64()
+        // Read with the items: a feed added since this round began has secrets the caller does not know.
+        (all_secrets(mut d)?, load_profile_for(mut d, stream)?, if stream == 0 { unscored_items(mut d, since, want)? } else { unscored_in_stream(mut d, stream, since, want)? })
+    }
+    let c = c.clone()
+    c.chat.secrets = secrets
     let state = profile_state(profile.text)
     let model = judge_model(c)
     let scored: i64 = 0
@@ -245,7 +291,8 @@ priv fn score_batches(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now
                         for it in batch {
                             let got = -2i64
                             for (id, sc) in pairs { if id == it.id { got = sc } }
-                            set_score(mut d, it.id, got, profile.version, model)?
+                            if stream == 0 { set_score(mut d, it.id, got, profile.version, model)? }
+                            else { set_stream_score(mut d, stream, it.id, got, profile.version, model)? }
                         }
                     }
                     if w is .Err(e) { txn_rollback(mut d); fail e }
@@ -259,9 +306,5 @@ priv fn score_batches(db: Shared<Mutex<bsqlite.Database>>, c: ScoringConfig, now
             },
         }
     }
-    Shared.with_mutex(db) { mut d =>
-        meta_set(mut d, "scoring_error", error)?
-        meta_set(mut d, "scored_last_round", "$scored")?
-    }
-    scored
+    (scored, error)
 }

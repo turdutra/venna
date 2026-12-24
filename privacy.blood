@@ -1,0 +1,397 @@
+/// Feed addresses never reach an LLM or an agent. A private feed (a paid podcast, Patreon, a GitHub
+/// private feed) carries a secret in its address, and often the same secret in every item's links.
+///
+/// - `secret_parts(url)`: the parts of a feed address that look like credentials: user:password,
+///   values of token-like query parameters (token=, key=, auth=, ...), and random-looking path or
+///   query pieces (long letter+digit mixes, long hex, UUIDs).
+/// - `agent_link(link, parts)`: an item link as an LLM or agent may see it: credentials stripped,
+///   or "" when something secret-looking would remain.
+/// - `redact(text, secrets)`: the backstop. Every LLM prompt, MCP reply, bearer-token API answer
+///   and served stream passes through it; any secret of any feed becomes "[private]".
+namespace venna
+
+/// Query parameter names whose value is a credential, lowercase.
+priv const TOKEN_NAMES: [str; 27] = [
+    "token", "auth", "authtoken", "auth_token", "key", "apikey", "api_key", "api-key", "access_token",
+    "accesstoken", "secret", "sig", "signature", "x-amz-signature", "x-amz-credential", "x-amz-security-token",
+    "password", "passwd", "pass", "pwd", "session", "sessionid", "sid", "passkey", "jwt", "hmac", "credential",
+]
+
+pub const PRIVATE_MARK: str = "[private]"
+
+/// First entry of a guard (see guard_parts) for a feed treated as private: agents get none of its links.
+/// A control character, so it never matches real text.
+pub const PRIVATE_FEED: str = "\u{1}private-feed"
+
+/// The parts of an http(s) URL. Empty strings for what is absent.
+pub struct UrlParts {
+    pub scheme: str = ""
+    pub userinfo: str = ""
+    pub host: str = ""
+    pub path: str = ""
+    pub query: str = ""
+    pub fragment: str = ""
+}
+
+pub fn split_url(url: str) -> UrlParts {
+    let t = url.trim()
+    let start = if t.starts_with("https://") { 8u64 } else if t.starts_with("http://") { 7u64 } else { return UrlParts {} }
+    let rest = std.text.from_utf8_lossy(t[start..t.len()])
+    let frag = ""
+    let hash = (try rest.find("#")).ok() ?? rest.len()
+    if hash < rest.len() {
+        frag = std.text.from_utf8_lossy(rest[hash + 1..rest.len()])
+        rest = std.text.from_utf8_lossy(rest[0..hash])
+    }
+    let query = ""
+    let q = (try rest.find("?")).ok() ?? rest.len()
+    if q < rest.len() {
+        query = std.text.from_utf8_lossy(rest[q + 1..rest.len()])
+        rest = std.text.from_utf8_lossy(rest[0..q])
+    }
+    let slash = (try rest.find("/")).ok() ?? rest.len()
+    let authority = std.text.from_utf8_lossy(rest[0..slash])
+    let path = std.text.from_utf8_lossy(rest[slash..rest.len()])
+    let userinfo = ""
+    let host = authority.clone()
+    // The last @ ends the user part (a password may contain @ only percent-encoded, but be safe).
+    let at: u64 = 0
+    let found = false
+    for i in 0..authority.len() { if authority.byte(i) == '@' { at = i; found = true } }
+    if found {
+        userinfo = std.text.from_utf8_lossy(authority[0..at])
+        host = std.text.from_utf8_lossy(authority[at + 1..authority.len()])
+    }
+    UrlParts { scheme: std.text.from_utf8_lossy(t[0..start]), userinfo, host, path, query, fragment: frag }
+}
+
+priv fn is_hex(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
+
+priv fn is_alnum(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// A piece of a URL that looks like a key rather than a word or a date: 16+ characters mixing
+/// letters and digits often (words and slugs have long letter runs), 24+ hex digits, or a UUID.
+pub fn looks_random(s: str) -> bool {
+    let n = s.len()
+    if n >= 32 && n <= 48 && s.byte(8) == '-' {
+        // UUID 8-4-4-4-12 (36), with or without braces around it.
+        let hexes = 0u64
+        for i in 0..n { if is_hex(s.byte(i)) { hexes = hexes + 1 } }
+        if hexes >= 32 { return true }
+    }
+    // Judge each run of letters and digits on its own: "2026-12-24-some-title" is three dates and words.
+    let i: u64 = 0
+    while i < n {
+        if !is_alnum(s.byte(i)) { i = i + 1; continue }
+        let j = i
+        let letters = 0u64
+        let digits = 0u64
+        let switches = 0u64
+        let hex = true
+        let last_digit = false
+        while j < n && is_alnum(s.byte(j)) {
+            let b = s.byte(j)
+            let d = b >= '0' && b <= '9'
+            if d { digits = digits + 1 } else { letters = letters + 1 }
+            if j > i && d != last_digit { switches = switches + 1 }
+            last_digit = d
+            if !is_hex(b) { hex = false }
+            j = j + 1
+        }
+        let len = j - i
+        if hex && len >= 24 && digits > 0 { return true }
+        if len >= 16 && letters >= 3 && digits >= 3 && switches >= 4 { return true }
+        // Mixed case with digits, base64-like: "aB3dE5fG7hJ9kL1m".
+        if len >= 20 && digits >= 2 && letters >= 8 {
+            let upper = 0u64
+            let lower = 0u64
+            for k in i..j {
+                let b = s.byte(k)
+                if b >= 'A' && b <= 'Z' { upper = upper + 1 }
+                if b >= 'a' && b <= 'z' { lower = lower + 1 }
+            }
+            if upper >= 3 && lower >= 3 { return true }
+        }
+        i = j
+    }
+    false
+}
+
+priv fn token_name(name: str) -> bool {
+    let n = std.text.ascii_lower_str(name.trim())
+    for t in TOKEN_NAMES { if n == t { return true } }
+    // feed_token, rss-key, user.auth: any piece of the name; authkey, feedtoken: its ending.
+    for piece in n.replace("-", "_").replace(".", "_").split("_") { for t in TOKEN_NAMES { if piece == t { return true } } }
+    n.ends_with("token") || n.ends_with("key") || n.ends_with("secret") || n.ends_with("password") || n.ends_with("signature")
+}
+
+/// Long enough to be replaced wherever it occurs. Shorter values ("true", "1234") would also hit JSON
+/// keywords, ids and ordinary words: those are only replaced together with their name (`sid=1234`).
+priv fn usable_secret(s: str, min: u64) -> bool { s.len() >= min && s.len() <= 8192 }
+
+priv fn push_secret(mut out: Vec<str>, s: str) {
+    if !out.contains(s) { out.push(s.clone()) }
+    // The same token is often written differently elsewhere (%3D for =, .mp3 for .rss, cut at a /): its
+    // runs of [A-Za-z0-9_-] count too when they are 8+ characters and not a plain word.
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '%' && i + 2 < s.len() { i = i + 3; continue }
+        let j = i
+        let digit = false
+        let upper = false
+        let lower = false
+        while j < s.len() && (is_alnum(s.byte(j)) || s.byte(j) == '-' || s.byte(j) == '_') {
+            let b = s.byte(j)
+            if b >= '0' && b <= '9' { digit = true } else if b >= 'A' && b <= 'Z' { upper = true } else if b >= 'a' && b <= 'z' { lower = true }
+            j = j + 1
+        }
+        if j - i >= 8 && (digit || (upper && lower)) {
+            let run = std.text.from_utf8_lossy(s[i..j])
+            if !out.contains(run) { out.push(run) }
+        }
+        i = if j == i { i + 1 } else { j }
+    }
+}
+
+/// The credential-like parts of a feed address (see the namespace comment). Empty for a plain public feed.
+pub fn secret_parts(url: str) -> Vec<str> {
+    let p = split_url(url)
+    let out: Vec<str> = []
+    if !p.userinfo.is_empty() {
+        // The password. Addresses are never shown with their user part (split_url.host, hide_urls), and a
+        // user name alone would hit ordinary text.
+        let colon = (try p.userinfo.find(":")).ok() ?? p.userinfo.len()
+        if colon + 1 < p.userinfo.len() {
+            let pw = std.text.from_utf8_lossy(p.userinfo[colon + 1..p.userinfo.len()])
+            if usable_secret(pw, 6) { push_secret(mut out, pw) }
+        }
+        push_secret(mut out, p.userinfo)
+    }
+    for pair in p.query.split("&") {
+        if pair.is_empty() { continue }
+        let eq = (try pair.find("=")).ok() ?? pair.len()
+        let name = std.text.from_utf8_lossy(pair[0..eq])
+        let value = if eq < pair.len() { std.text.from_utf8_lossy(pair[eq + 1..pair.len()]) } else { "" }
+        if (token_name(name) && usable_secret(value, 6)) || (looks_random(value) && usable_secret(value, 8)) { push_secret(mut out, value) }
+        else if token_name(name) && !value.is_empty() { push_secret(mut out, pair) }
+        // A key passed as a bare parameter name: ?a1B2c3D4e5F6g7H8.
+        if value.is_empty() && looks_random(name) && usable_secret(name, 8) { push_secret(mut out, name) }
+    }
+    for seg in p.path.split("/") {
+        if looks_random(seg) && usable_secret(seg, 8) { push_secret(mut out, seg) }
+    }
+    for label in p.host.split(".") { if looks_random(label) { push_secret(mut out, label) } }
+    if looks_random(p.fragment) && usable_secret(p.fragment, 8) { push_secret(mut out, p.fragment) }
+    out
+}
+
+/// A feed whose address holds a secret: its item links are cleaned more strictly for agents.
+pub fn is_private_url(url: str) -> bool { !secret_parts(url).is_empty() }
+
+priv fn mixes_letters_digits(s: str) -> bool {
+    let l = false
+    let d = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= '0' && b <= '9' { d = true } else if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { l = true }
+    }
+    l && d
+}
+
+/// Could this address be private? No heuristic recognises every token, so anything that could hold one
+/// counts: a user part, any query value, a fragment, or a path piece of 5+ characters mixing letters
+/// and digits. "Auto" on the feed's settings means this; you can say yes or no yourself.
+pub fn looks_private(url: str) -> bool {
+    let p = split_url(url)
+    if p.scheme.is_empty() { return false }
+    if !p.userinfo.is_empty() || !p.fragment.is_empty() || !secret_parts(url).is_empty() { return true }
+    for pair in p.query.split("&") {
+        let eq = (try pair.find("=")).ok() ?? pair.len()
+        if eq + 1 < pair.len() || (eq == pair.len() && pair.len() >= 5) { return true }
+    }
+    for seg in p.path.split("/") {
+        // The file name's extension does not count: "rss2.xml" is a name, "k7Gq2xP9aB" may be a key.
+        let stem = std.text.from_utf8_lossy(seg[0..((try seg.find(".")).ok() ?? seg.len())])
+        if stem.len() >= 5 && mixes_letters_digits(stem) { return true }
+    }
+    false
+}
+
+/// What agent_rows, agent_link and redact use for one feed. A private feed's guard starts with
+/// PRIVATE_FEED and also holds every query value and every letter+digit path piece of its address,
+/// recognised as a token or not.
+pub fn guard_parts(url: str, private: bool) -> Vec<str> {
+    let out = secret_parts(url)
+    if !private { return out }
+    let p = split_url(url)
+    let extra: Vec<str> = [PRIVATE_FEED]
+    for pair in p.query.split("&") {
+        let eq = (try pair.find("=")).ok() ?? pair.len()
+        let value = if eq < pair.len() { std.text.from_utf8_lossy(pair[eq + 1..pair.len()]) } else { pair.clone() }
+        if value.is_empty() { continue }
+        // Short values ("true", "1234") would also hit JSON and ids: only together with their name.
+        push_secret(mut extra, if value.len() >= 6 { value } else { pair.clone() })
+    }
+    for seg in p.path.split("/") {
+        let stem = std.text.from_utf8_lossy(seg[0..((try seg.find(".")).ok() ?? seg.len())])
+        if stem.len() >= 5 && mixes_letters_digits(stem) { push_secret(mut extra, stem) }
+    }
+    if p.fragment.len() >= 5 { push_secret(mut extra, p.fragment) }
+    for x in out { if !extra.contains(x) { extra.push(x.clone()) } }
+    extra
+}
+
+/// The parts redact() removes: a guard without its PRIVATE_FEED marker.
+pub fn guard_secrets(g: Vec<str>) -> Vec<str> { [x.clone() for x in g if x != PRIVATE_FEED] }
+
+priv fn contains_secret(s: str, secrets: Vec<str>) -> bool {
+    let low = std.text.ascii_lower_str(s)
+    for x in secrets { if low.contains(std.text.ascii_lower_str(x)) { return true } }
+    false
+}
+
+/// An item link as an LLM or agent may see it. `parts`: secret_parts of the item's feed address.
+/// User and password go; query parameters with a credential name, a feed secret or a random-looking
+/// value go. For a private feed, a link that would still hold anything secret-looking becomes "".
+pub fn agent_link(link: str, guard: Vec<str>) -> str {
+    let p = split_url(link)
+    if p.scheme.is_empty() { return "" }
+    // A feed you (or Auto) marked private: no link of it goes to an agent at all.
+    if guard.contains(PRIVATE_FEED) { return "" }
+    let parts = guard_secrets(guard)
+    let private = !parts.is_empty()
+    if contains_secret(p.host, parts) { return "" }
+    if contains_secret(p.path, parts) { return "" }
+    if private {
+        for seg in p.path.split("/") { if looks_random(seg) { return "" } }
+    }
+    let kept: Vec<str> = []
+    for pair in p.query.split("&") {
+        if pair.is_empty() { continue }
+        let eq = (try pair.find("=")).ok() ?? pair.len()
+        let name = std.text.from_utf8_lossy(pair[0..eq])
+        let value = if eq < pair.len() { std.text.from_utf8_lossy(pair[eq + 1..pair.len()]) } else { "" }
+        // Public feeds sign their pictures (Guardian: &s=<hash>) and fail without it; only a private feed's
+        // links lose every random-looking value.
+        if token_name(name) || contains_secret(pair, parts) || (private && (looks_random(value) || looks_random(name))) { continue }
+        kept.push(pair.clone())
+    }
+    let out = "${p.scheme}${p.host}${p.path}"
+    if !kept.is_empty() { out.push("?${std.text.join(kept, "&")}") }
+    if !p.fragment.is_empty() && !looks_random(p.fragment) && !contains_secret(p.fragment, parts) { out.push("#${p.fragment}") }
+    out
+}
+
+/// Every occurrence (ASCII case ignored) of every secret replaced by "[private]".
+pub fn redact(text: str, secrets: Vec<str>) -> str {
+    if secrets.is_empty() { return text.clone() }
+    let out = text.clone()
+    let ordered = secrets.clone()
+    ordered.sort_by { (a: str, b: str) -> std.Ordering => b.len().cmp(a.len()) }
+    // Lowercased once, and again only after a replacement: big bodies times many secrets stay cheap.
+    let low = std.text.ascii_lower_str(out)
+    for x in ordered {
+        if x.len() < 3 { continue }
+        let needle = std.text.ascii_lower_str(x)
+        if !low.contains(needle) { continue }
+        let next = ""
+        let at: u64 = 0
+        loop {
+            let i = (try low.find_from(needle, at)).ok() ?? break
+            next.push(std.text.from_utf8_lossy(out[at..i]))
+            next.push(PRIVATE_MARK)
+            at = i + needle.len()
+        }
+        next.push(std.text.from_utf8_lossy(out[at..out.len()]))
+        out = next
+        low = std.text.ascii_lower_str(out)
+    }
+    out
+}
+
+/// Whether any secret occurs in `text` (ASCII case ignored).
+pub fn leaks(text: str, secrets: Vec<str>) -> bool {
+    let low = std.text.ascii_lower_str(text)
+    for x in secrets { if x.len() >= 3 && low.contains(std.text.ascii_lower_str(x)) { return true } }
+    false
+}
+
+/// Item fields as an LLM or agent may see them: links, discussion links and pictures cleaned with
+/// the item's feed's secrets.
+pub fn agent_rows(rows: Vec<ItemRow>, guards: Map<i64, Vec<str>>) -> Vec<ItemRow> {
+    let out: Vec<ItemRow> = []
+    for r in rows {
+        let guard = guards.get(r.feed_id) ?? []
+        let parts = guard_secrets(guard)
+        let c = r.clone()
+        c.link = agent_link(r.link, guard)
+        c.comments = if r.comments.is_empty() { "" } else { agent_link(r.comments, guard) }
+        c.image = if r.image.is_empty() { "" } else { agent_link(r.image, guard) }
+        if !guard.is_empty() {
+            c.title = redact(r.title, parts)
+            c.summary = redact(clean_links(r.summary, guard), parts)
+        }
+        out.push(c)
+    }
+    out
+}
+
+/// `text` with every web address replaced by "[link · host]". For error texts, labels and prompts,
+/// where an address is never needed. Case is ignored; an address ends at a space, quote, `<`, `>`.
+pub fn hide_urls(text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    if !low.contains("://") { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let a = (try low.find_from("http://", at)).ok() ?? low.len()
+        let b = (try low.find_from("https://", at)).ok() ?? low.len()
+        let i = std.num.min(a, b)
+        if i >= low.len() { break }
+        let j = i
+        while j < text.len() {
+            let c = text.byte(j)
+            if c <= ' ' || c == '"' || c == '<' || c == '>' || c == '`' { break }
+            j = j + 1
+        }
+        out.push(std.text.from_utf8_lossy(text[at..i]))
+        out.push("[link · ${split_url(std.text.from_utf8_lossy(low[i..j])).host}]")
+        at = j
+    }
+    out.push(std.text.from_utf8_lossy(text[at..text.len()]))
+    out
+}
+
+/// Item text with every web address in it cleaned like an item link (or "[private]" when withheld).
+pub fn clean_links(text: str, parts: Vec<str>) -> str {
+    let low = std.text.ascii_lower_str(text)
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let a = (try low.find_from("http://", at)).ok() ?? low.len()
+        let b = (try low.find_from("https://", at)).ok() ?? low.len()
+        let i = std.num.min(a, b)
+        if i >= low.len() { break }
+        let j = i
+        while j < text.len() {
+            let c = text.byte(j)
+            if c <= ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == ')' { break }
+            j = j + 1
+        }
+        out.push(std.text.from_utf8_lossy(text[at..i]))
+        let url = std.text.from_utf8_lossy(text[i..j]).replace("&amp;", "&").replace("&#38;", "&").replace("&#038;", "&")
+        let shown = agent_link(url, parts)
+        out.push(if shown.is_empty() { PRIVATE_MARK } else { shown.replace("&", "&amp;") })
+        at = j
+    }
+    out.push(std.text.from_utf8_lossy(text[at..text.len()]))
+    out
+}
+
+/// Search results for an agent: only rows that still match after cleaning. The database is searched
+/// before cleaning, so an unfiltered hit would confirm a guess at a secret, one character at a time.
+pub fn agent_matches(rows: Vec<ItemRow>, search: str) -> Vec<ItemRow> {
+    if search.is_empty() { return rows.clone() }
+    let w = std.text.ascii_lower_str(search)
+    [r.clone() for r in rows if std.text.ascii_lower_str(r.title).contains(w) || std.text.ascii_lower_str(r.summary).contains(w)]
+}

@@ -129,24 +129,30 @@ priv fn call_tool(s: Settings, db: Shared<Mutex<bsqlite.Database>>, name: str, p
         if view == "for_you" && s.scoring.kind is .Off { fail ToolFailed { detail: "no judge is set up, so there is no For you view (Venna: Settings > Judge)" } }
         let rows = Shared.with_mutex(db) { mut d =>
             let stream = if stream_name.trim().is_empty() { 0 } else { stream_id(mut d, stream_name)? }
-            list_items(mut d, ItemQuery {
+            let guards = feed_guards(mut d)?
+            agent_matches(agent_rows(list_items(mut d, ItemQuery {
                 stream, feed: a.feed_id ?? 0,
                 unread_only: view == "unread" || view == "for_you",
                 starred_only: view == "starred",
                 vote: if view == "liked" { 1 } else { 0 },
                 min_score: if view == "for_you" { s.scoring.for_you_min } else { -1 },
-                search,
+                search: search.clone(),
                 limit: std.num.clamp(a.limit ?? 20, 1, 100),
                 now: now_s(),
-            })?
+            })?, guards), search)
         }
         return std.json.encode([mcp_item(it, 300) for it in rows])
     }
     if name == "get_item" {
         let a: IdArgs = args(params)?
-        let found = Shared.with_mutex(db) { mut d => get_item(mut d, a.id)? }
-        let .Some(it) = found else { fail ToolFailed { detail: "no item ${a.id}" } }
-        return std.json.encode(mcp_item(it, 8000))
+        let found = Shared.with_mutex(db) { mut d =>
+            match get_item(mut d, a.id)? {
+                .Some(it) => agent_rows([it], feed_guards(mut d)?),
+                .None => [],
+            }
+        }
+        if found.is_empty() { fail ToolFailed { detail: "no item ${a.id}" } }
+        return std.json.encode(mcp_item(found[0], 8000))
     }
     if name == "mark_read" {
         let a: MarkReadArgs = args(params)?
@@ -174,8 +180,8 @@ priv fn call_tool(s: Settings, db: Shared<Mutex<bsqlite.Database>>, name: str, p
         let feeds = Shared.with_mutex(db) { mut d => list_feeds(mut d)? }
         return std.json.encode([McpFeed {
             // Only the host: private feed addresses often carry a key.
-            id: f.id, title: mcp_clean(if f.title.is_empty() { feed_host(f.url) } else { plain_text(f.title) }),
-            site: feed_host(f.url), unread: f.unread, last_error: mcp_clean(shorten(f.last_error, 300)),
+            id: f.id, title: mcp_clean(label_of(f)),
+            site: feed_host(f.url), unread: f.unread, last_error: mcp_clean(shorten(hide_urls(f.last_error), 300)),
         } for f in feeds])
     }
     if name == "list_streams" {
