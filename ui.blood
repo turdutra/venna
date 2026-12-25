@@ -34,7 +34,7 @@ details.grp>summary{cursor:pointer;padding:6px 0;font-weight:600}details.grp>sum
 aside h4 a{display:inline;padding:0;font-size:inherit}aside h4 a:hover{background:none;color:var(--text)}
 .nest{margin:2px 0 6px 12px;padding-left:6px;border-left:2px solid var(--line)}.nest a{font-size:13px;padding:3px 8px}
 details.single{margin-top:16px}details.single>summary{cursor:pointer;padding:4px 6px;color:var(--muted);font-size:13px}
-.strip,.back{display:none}button.on{border-color:var(--accent);color:var(--accent);font-weight:600}.meta a.src{text-decoration:none}.meta a.src:hover{text-decoration:underline}
+header svg{display:none}.up{display:inline-block;padding:2px 0 10px;color:var(--muted);text-decoration:none;font-size:14px}.pick,.back{display:none}button.on{border-color:var(--accent);color:var(--accent);font-weight:600}.meta a.src{text-decoration:none}.meta a.src:hover{text-decoration:underline}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
 .card.stream{display:flex;flex-direction:column;gap:6px;margin:0;text-decoration:none;min-width:0}.card.stream:hover{border-color:var(--muted)}.card.stream .top{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:17px}
 .card.stream .top b{min-width:0}.badge{background:var(--accent);color:#fff;border-radius:12px;padding:1px 9px;font-size:13px;font-weight:600;flex:none}
@@ -46,14 +46,20 @@ details.single{margin-top:16px}details.single>summary{cursor:pointer;padding:4px
 header{padding-top:max(10px,env(safe-area-inset-top))}body{padding-bottom:env(safe-area-inset-bottom)}
 @media (max-width:760px){
 .wrap{grid-template-columns:1fr}aside{min-height:0;border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}
-/* Phones: the start page has the cards, then the rest; inside a stream only its feeds, as a row to swipe. */
+/* Phones: the start page has the cards, then the rest; inside a stream only its feeds, as a list to unfold. */
 .wrap aside{display:none}.wrap.home aside{display:block;order:2;border-bottom:0;padding:4px 12px 20px}.wrap.home .sidestreams{display:none}.wrap.plain aside{order:0;padding-bottom:4px}
 .home .every{display:grid;grid-template-columns:1fr 1fr;gap:8px}.home .every a{border:1px solid var(--line);background:var(--panel);padding:10px 12px;font-size:15px}
 details.single>summary{padding:10px 4px;font-size:15px}details.single a{padding:9px 8px;font-size:15px}
 .back{display:inline-block;padding:4px 0 8px;color:var(--muted);text-decoration:none;font-size:14px}
-.strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px 6px;padding:2px 12px}.strip::-webkit-scrollbar{display:none}
-.strip a{flex:none;padding:7px 12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);text-decoration:none;font-size:14px;white-space:nowrap;max-width:75vw;overflow:hidden;text-overflow:ellipsis}.strip a.on{border-color:var(--accent);color:var(--accent);font-weight:600}.strip .n{color:var(--muted);font-size:12px;font-weight:400;margin-left:5px}
-header{gap:10px;padding-left:12px;padding-right:12px;flex-wrap:wrap}header nav a{margin-right:8px}header form{margin-left:0;flex:1 0 100%}header form input{width:100%}
+.pick{display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}.pick>summary{display:flex;gap:10px;align-items:center;padding:11px 12px;cursor:pointer;list-style:none;font-weight:600}.pick>summary::-webkit-details-marker{display:none}
+.pick>summary::after{content:"▾";color:var(--muted)}.pick[open]>summary::after{content:"▴"}.pick span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick .n{color:var(--muted);font-size:13px;font-weight:400;flex:none}
+.pick nav{border-top:1px solid var(--line);max-height:60vh;overflow-y:auto}.pick a{display:flex;gap:10px;align-items:center;padding:11px 12px;text-decoration:none;border-bottom:1px solid var(--line)}.pick a:last-child{border-bottom:0}.pick a.on{color:var(--accent);font-weight:600}
+header{gap:14px;padding-left:12px;padding-right:12px}header form{flex:1;min-width:0}header form input{width:100%}
+/* The tabs become the app's bottom bar. */
+header nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);border-top:1px solid var(--line);padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left))}
+header nav a{flex:1;margin:0;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;line-height:1.3}header nav a.on{color:var(--accent)}
+header svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
 main{padding:8px 12px}.bar h2{flex:1 0 100%;font-size:17px}.bar button{padding:8px 10px}
 .item{padding:12px 0}.item a.t{font-size:16px}.thumb{width:72px;height:54px}.acts{flex-direction:column;gap:0}.acts button{font-size:19px;padding:6px 8px;opacity:.55}
 td,th{padding:6px 4px}table td:nth-child(3),table th:nth-child(3){display:none}
@@ -65,7 +71,6 @@ td,th{padding:6px 4px}table td:nth-child(3),table th:nth-child(3){display:none}
 priv const JS: str = r##"
 if('serviceWorker' in navigator && window.isSecureContext){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
 if(matchMedia('(max-width:760px)').matches){const d=document.querySelector('.plain details.single');if(d)d.removeAttribute('open')}
-{const s=document.querySelector('.strip'),a=s&&s.querySelector('.on');if(a)s.scrollLeft=a.offsetLeft-(s.clientWidth-a.offsetWidth)/2}
 async function api(method, path, body){
   const r = await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});
   if(!r.ok){let m=r.status+'';try{m=(await r.json()).detail||m}catch(e){};alert(m);throw new Error(m)}
@@ -258,12 +263,19 @@ priv fn page_start(mut b: http.HtmlBuf, title: str, tab: str, search: str) {
     b.raw("<title>")
     b.text(title)
     b.raw("</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><header><a href=\"/\" class=\"brand\"><img src=\"/icons/logo.png\" alt=\"\" width=\"26\" height=\"26\">Venna</a><nav>")
-    for (key, label, href) in [("read", "Read", "/"), ("feeds", "Feeds", "/feeds"), ("streams", "Streams", "/streams"), ("browse", "Browse", "/browse"), ("taste", "Taste", "/taste"), ("settings", "Settings", "/settings")] {
+    // Four tabs: in the header on desktop, a bar at the bottom on phones. Browse belongs to Feeds, Taste to Streams.
+    for (key, label, href, icon) in [("read", "Read", "/", "<path d=\"M4 5h12v14H6a2 2 0 0 1-2-2zM16 9h4v8a2 2 0 0 1-4 0M7 9h6M7 13h6\"/>"),
+        ("feeds", "Feeds", "/feeds", "<path d=\"M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14\"/><circle cx=\"6\" cy=\"18\" r=\"1.3\"/>"),
+        ("streams", "Streams", "/streams", "<path d=\"M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4\"/>"),
+        ("settings", "Settings", "/settings", "<path d=\"M4 7h9M17 7h3M4 17h3M11 17h9\"/><circle cx=\"15\" cy=\"7\" r=\"2\"/><circle cx=\"9\" cy=\"17\" r=\"2\"/>")] {
         b.raw("<a href=\"")
         b.raw(href)
-        b.raw(if key == tab { "\" class=\"on\">" } else { "\">" })
+        b.raw(if key == tab { "\" class=\"on\" aria-current=\"page\">" } else { "\">" })
+        b.raw("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">")
+        b.raw(icon)
+        b.raw("</svg><span>")
         b.text(label)
-        b.raw("</a>")
+        b.raw("</span></a>")
     }
     b.raw("</nav><form action=\"/\" method=\"get\"><input name=\"q\" placeholder=\"Search\" size=\"18\"")
     let _ = b.attr("value", search)
@@ -365,12 +377,14 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str, strea
     b.raw("<button data-act=\"read\" title=\"Read / unread\">✓</button></div></div>")
 }
 
-/// One feed of the open stream, in the row phones swipe through.
-priv fn strip_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bool) {
+/// One feed of the open stream, in the list phones unfold.
+priv fn pick_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bool) {
     b.raw(if on { "<a class=\"on\" aria-current=\"true\"" } else { "<a" })
     let _ = b.attr_url("href", href)
     b.raw(">")
+    b.raw("<span>")
     b.text(label)
+    b.raw("</span>")
     if count > 0 {
         b.raw("<span class=\"n\">")
         b.i64(count)
@@ -437,10 +451,9 @@ priv fn push_stream_cards(mut b: http.HtmlBuf, mut db: bsqlite.Database, streams
 }
 
 /// `/`: the reader.
-pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i64, secret: str) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i64, secret: str, hidden: Hidden) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
     let feeds = list_feeds(mut db)?
     let streams = list_streams(mut db)?
-    let hidden = load_hidden(mut db)?
     let hide = hidden_feed_ids(mut db, hidden)?
     let total = total_unread_but(mut db, hide)?
     let listed = [s.clone() for s in streams if !stream_hidden(s, hidden, hide)]
@@ -523,6 +536,11 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
         let _ = b.attr_url("href", view_href(fy))
         b.raw(if v.foryou { "><button class=\"on\" aria-pressed=\"true\">✨ For you</button></a>" } else { "><button>✨ For you</button></a>" })
     }
+    if v.foryou {
+        b.raw("<a")
+        let _ = b.attr_url("href", if v.stream == 0 { "/taste" } else { "/taste?stream=${v.stream}" })
+        b.raw("><button>Edit taste</button></a>")
+    }
     let toggle = View { unread: !v.unread, page: 0, search: v.search.clone(), ..v }
     b.raw("<a")
     let _ = b.attr_url("href", view_href(toggle))
@@ -544,11 +562,22 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
     }
     b.raw("<button data-act=\"pollall\">Refresh feeds</button></div>")
     if inside.len() > 1 {
-        // Phones have no sidebar: the stream's feeds are a row to swipe through.
-        b.raw("<nav class=\"strip\" aria-label=\"Feeds in this stream\">")
-        strip_link(mut b, view_href(View { feed: 0, page: 0, search: v.search.clone(), ..v }), "All feeds", 0, v.feed == 0)
-        for f in inside { strip_link(mut b, view_href(View { feed: f.id, page: 0, search: v.search.clone(), ..v }), label_of(f), f.unread, v.feed == f.id) }
-        b.raw("</nav>")
+        // Phones have no sidebar: a button with the open feed unfolds the list, unread feeds first.
+        let current = "All feeds"
+        for f in inside { if f.id == v.feed { current = label_of(f) } }
+        b.raw("<details class=\"pick\"><summary><span>")
+        b.text(current)
+        b.raw("</span><span class=\"n\">")
+        b.text("${inside.len()} feeds")
+        b.raw("</span></summary><nav aria-label=\"Feeds in this stream\">")
+        pick_link(mut b, view_href(View { feed: 0, page: 0, search: v.search.clone(), ..v }), "All feeds", 0, v.feed == 0)
+        for with_unread in [true, false] {
+            for f in inside {
+                if (f.unread > 0) != with_unread { continue }
+                pick_link(mut b, view_href(View { feed: f.id, page: 0, search: v.search.clone(), ..v }), label_of(f), f.unread, v.feed == f.id)
+            }
+        }
+        b.raw("</nav></details>")
     }
     if plain_home && !feeds.is_empty() && streams.is_empty() {
         b.raw("<div class=\"card\">Combine feeds into <b>streams</b> and this page lets you pick one to read. <a href=\"/streams\">Make your first stream</a></div>")
@@ -573,6 +602,17 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
     b.finish()
 }
 
+/// "3 feeds hidden on this device", with a link to show them here or hide them again.
+priv fn hidden_note(mut b: http.HtmlBuf, n: u64, what: str, showing: bool, href: str) {
+    b.raw("<p class=\"muted\" style=\"font-size:13px;margin:0 0 10px\">")
+    b.text("$n $what${if n == 1 { "" } else { "s" }} hidden on this device · ")
+    b.raw("<a")
+    let _ = b.attr_url("href", href)
+    b.raw(">")
+    b.text(if showing { "Hide again" } else { "Show" })
+    b.raw("</a> · <a href=\"/settings#hideform\">Change</a></p>")
+}
+
 /// One category filter on the Feeds page.
 priv fn cat_chip(mut b: http.HtmlBuf, href: str, label: str, n: u64, on: bool) {
     b.raw(if on { "<a class=\"on\" aria-current=\"true\"" } else { "<a" })
@@ -586,8 +626,13 @@ priv fn cat_chip(mut b: http.HtmlBuf, href: str, label: str, n: u64, on: bool) {
 
 /// `/feeds`: subscriptions. `category`: only that category's feeds, and new feeds start in it;
 /// `none`: only feeds without a category.
-pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool, category: str, none: bool) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
-    let feeds = list_feeds(mut db)?
+pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool, category: str, none: bool, hidden: Hidden, show_hidden: bool) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+    let every = list_feeds(mut db)?
+    let hide = hidden_feed_ids(mut db, hidden)?
+    let feeds = [f.clone() for f in every if show_hidden || !hide.contains(f.id)]
+    let away = 0u64
+    for f in every { if hide.contains(f.id) { away = away + 1 } }
+    let keep = if show_hidden { "&hidden=1" } else { "" }
     let b = http.HtmlBuf.with_capacity(32_000)
     page_start(mut b, "Feeds · Venna", "feeds", "")
     b.raw("<main style=\"max-width:1000px;margin:0 auto\"><div class=\"card\"><form id=\"addfeed\" class=\"bar\"")
@@ -599,7 +644,7 @@ pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool,
         b.text(category)
         b.raw("</b>.</p>")
     }
-    b.raw("<div class=\"bar\"><a href=\"/browse\">Browse curated feeds</a> · <label class=\"link\">Import OPML<input type=\"file\" id=\"opmlfile\" accept=\".opml,.xml,text/xml\" hidden></label> · <a href=\"/api/opml\">Export OPML</a></div>")
+    b.raw("<div class=\"bar\"><a href=\"/browse\"><button>Browse curated feeds</button></a><label class=\"link\">Import OPML<input type=\"file\" id=\"opmlfile\" accept=\".opml,.xml,text/xml\" hidden></label> · <a href=\"/api/opml\">Export OPML</a></div>")
     b.raw("<div class=\"muted\">Feeds are polled every ")
     b.u64(s.poll_minutes)
     b.raw(" minutes. ")
@@ -621,7 +666,7 @@ pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool,
     }
     if !keys.is_empty() || !key.is_empty() || none {
         b.raw("<nav class=\"cats\" aria-label=\"Filter by category\">")
-        cat_chip(mut b, "/feeds", "All", feeds.len(), key.is_empty() && !none)
+        cat_chip(mut b, if show_hidden { "/feeds?hidden=1" } else { "/feeds" }, "All", feeds.len(), key.is_empty() && !none)
         for c in list_categories(mut db)? {
             let k = std.text.ascii_lower_str(c)
             if !names.contains(c) { continue }
@@ -629,12 +674,22 @@ pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool,
             for f in feeds { if std.text.ascii_lower_str(f.category) == k { n = n + 1 } }
             let q = "/feeds?category="
             std.url.encode_component(mut q, c)
+            q.push(keep)
             cat_chip(mut b, q, c, n, k == key)
         }
-        if loose > 0 { cat_chip(mut b, "/feeds?uncategorised=1", "No category", loose, none && key.is_empty()) }
+        if loose > 0 { cat_chip(mut b, "/feeds?uncategorised=1$keep", "No category", loose, none && key.is_empty()) }
         b.raw("</nav>")
     }
-    if shown == 0 && !feeds.is_empty() { b.raw("<p class=\"muted\">No feeds here yet.</p></main>"); page_end(mut b); return b.finish() }
+    if away > 0 {
+        let q = "?"
+        if !category.is_empty() {
+            q.push("category=")
+            std.url.encode_component(mut q, category)
+        } else if none { q.push("uncategorised=1") }
+        let here = if q == "?" { "/feeds" } else { "/feeds$q" }
+        hidden_note(mut b, away, "feed", show_hidden, if show_hidden { here } else if q == "?" { "/feeds?hidden=1" } else { "$here&hidden=1" })
+    }
+    if shown == 0 && !every.is_empty() { b.raw("<p class=\"muted\">No feeds to show here.</p></main>"); page_end(mut b); return b.finish() }
     b.raw("<table class=\"ft\"><tr><th>Feed</th><th>Unread</th><th>Last fetch</th><th></th></tr>")
     for f in feeds {
         let k = std.text.ascii_lower_str(f.category)
@@ -645,6 +700,7 @@ pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool,
         b.raw(">")
         b.text(label_of(f))
         b.raw("</a><div class=\"meta\">")
+        if hide.contains(f.id) { b.text("hidden · ") }
         if !f.category.is_empty() { b.text("${f.category} · ") }
         b.text(f.url)
         b.raw("</div>")
@@ -787,19 +843,26 @@ priv fn stream_json(st: StreamRow) -> str {
 }
 
 /// `/streams`: combined feeds and their export links.
-pub fn streams_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+pub fn streams_page(mut db: bsqlite.Database, s: Settings, hidden: Hidden, show_hidden: bool) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
     let feeds = list_feeds(mut db)?
     let streams = list_streams(mut db)?
     let b = http.HtmlBuf.with_capacity(32_000)
     page_start(mut b, "Streams · Venna", "streams", "")
-    b.raw("<main style=\"max-width:1000px;margin:0 auto\">")
+    b.raw("<main style=\"max-width:1000px;margin:0 auto\"><div class=\"bar\"><h2>Streams</h2><a href=\"/taste\"><button>General taste</button></a></div>")
+    let hide = hidden_feed_ids(mut db, hidden)?
+    let away = 0u64
+    for st in streams { if stream_hidden(st, hidden, hide) { away = away + 1 } }
     b.raw("<p class=\"muted\">A stream combines feeds into one, optionally keeping only titles that contain (or don't contain) some words. Each stream is published as a feed any reader or Homarr can subscribe to; opening an item from it marks it read here.</p>")
+    if away > 0 { hidden_note(mut b, away, "stream", show_hidden, if show_hidden { "/streams" } else { "/streams?hidden=1" }) }
     for st in streams {
+        if !show_hidden && stream_hidden(st, hidden, hide) { continue }
         b.raw("<div class=\"card\"><div class=\"bar\"><h2><a")
         let _ = b.attr_url("href", "/?stream=${st.id}")
         b.raw(">")
         b.text(st.name)
-        b.raw("</a></h2><button data-act=\"editstream\"")
+        b.raw("</a></h2><a")
+        let _ = b.attr_url("href", "/taste?stream=${st.id}")
+        b.raw("><button>Taste</button></a><button data-act=\"editstream\"")
         let _ = b.attr("data-stream", stream_json(st))
         b.raw(">Edit</button><button data-act=\"delstream\"")
         let _ = b.attr("data-id", "${st.id}")
@@ -905,6 +968,25 @@ pub fn cookie_value(req: http.Request, name: str) -> str {
 /// The session from the `venna_token` cookie, or "".
 pub fn cookie_token(req: http.Request) -> str { cookie_value(req, COOKIE) }
 
+/// Which device's hidden list to use. Not a login: it only selects a view.
+pub const VIEW_COOKIE: str = "venna_view"
+
+/// The browser's view id, or "" when it has none (or something that is not one).
+pub fn view_id(req: http.Request) -> str {
+    let v = cookie_value(req, VIEW_COOKIE)
+    if v.len() != 32 { return "" }
+    for i in 0..v.len() {
+        let c = v.byte(i)
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return "" }
+    }
+    v
+}
+
+/// Browsers keep cookies 400 days at most; every visit to Read or Settings renews it.
+pub fn view_cookie(value: str, secure: bool) -> str {
+    "$VIEW_COOKIE=$value; Path=/; HttpOnly; SameSite=Lax; Max-Age=34560000${if secure { "; Secure" } else { "" }}"
+}
+
 pub const DEVICE_COOKIE: str = "venna_device"
 
 /// Kept across log-outs (about five years): marks a browser that logged in before.
@@ -943,8 +1025,8 @@ pub fn taste_page(mut db: bsqlite.Database, s: Settings, now: i64, stream_in: i6
     let p = load_profile_for(mut db, stream)?
     let st = scoring_status_for(mut db, s.scoring, now, stream)?
     let b = http.HtmlBuf.with_capacity(16_000)
-    page_start(mut b, "Taste · Venna", "taste", "")
-    b.raw("<main style=\"max-width:900px;margin:0 auto\">")
+    page_start(mut b, "Taste · Venna", "streams", "")
+    b.raw("<main style=\"max-width:900px;margin:0 auto\"><a class=\"up\" href=\"/streams\">‹ Streams</a>")
     // One profile per stream: what you like in one says nothing about another.
     b.raw("<div class=\"bar\">")
     for (id, label) in [(0i64, "General")] { taste_tab(mut b, id, label, stream == id) }
@@ -1060,7 +1142,7 @@ priv fn cfg_select(mut b: http.HtmlBuf, name: str, label: str, value: str, optio
 }
 
 /// `/settings`: everything but the address and the token (those come from the environment).
-pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+pub fn settings_page(mut db: bsqlite.Database, s: Settings, hidden: Hidden) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
     let v = config_view(load_config(mut db)?)
     let c = v.config
     let b = http.HtmlBuf.with_capacity(16_000)
@@ -1077,7 +1159,7 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     cfg_input(mut b, "llm_model", "Model", c.llm_model, "provider default (deepseek-chat, claude-haiku-5-5)", "Required for OpenAI and Ollama.")
     cfg_input(mut b, "llm_base_url", "Base URL", c.llm_base_url, "provider default", "Only for Ollama or another server, e.g. http://192.168.1.20:11434/v1")
     cfg_secret(mut b, "llm_api_key", "API key", v.has_llm_api_key)
-    b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">Judge</h2><p class=\"muted\">Scores new items against your taste profile for the For you view.</p>")
+    b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">Judge</h2><p class=\"muted\">Scores new items against your taste profile for the For you view. <a href=\"/taste\">Edit your taste profiles</a></p>")
     cfg_select(mut b, "scorer", "Judge", c.scorer,
         [("", "Automatic: a decision model if one is set up, else the LLM"), ("decisions", "Decision model"), ("chat", "The LLM above"), ("off", "Off")], "")
     cfg_input(mut b, "decisions_model", "Decision model", c.decisions_model, "typesafe/jev-1.16", "")
@@ -1087,7 +1169,7 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     cfg_input(mut b, "score_min_votes", "Votes needed before the LLM writes a profile", c.score_min_votes, "10", "")
     cfg_input(mut b, "score_daily_requests", "Judge requests per day, at most", c.score_daily_requests, "200", "")
     b.raw("</div><div class=\"bar\"><button>Save</button></div></form>")
-    push_hidden_form(mut b, mut db)?
+    push_hidden_form(mut b, mut db, hidden)?
     b.raw("<form id=\"accountform\"><div class=\"card\"><h2 style=\"margin-top:0\">Account</h2><p class=\"muted\">Changing the username or password logs out every other device.</p>")
     b.raw("<p><label>Username<br><input name=\"user\" autocomplete=\"username\" maxlength=\"64\" style=\"width:100%\"")
     let _ = b.attr("value", s.account.user)
@@ -1117,13 +1199,12 @@ priv fn hide_box(mut b: http.HtmlBuf, kind: str, value: str, label: str, on: boo
 }
 
 /// Settings: what the reader leaves out.
-priv fn push_hidden_form(mut b: http.HtmlBuf, mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+priv fn push_hidden_form(mut b: http.HtmlBuf, mut db: bsqlite.Database, h: Hidden) needs { std.sys.Fs } fails { StoreError } {
     let feeds = list_feeds(mut db)?
     if feeds.is_empty() { return }
-    let h = load_hidden(mut db)?
     let hide = hidden_feed_ids(mut db, h)?
     let hcats = [std.text.ascii_lower_str(c) for c in h.categories]
-    b.raw("<form id=\"hideform\"><div class=\"card hide\"><h2 style=\"margin-top:0\">Hide in the reader</h2><p class=\"muted\">Tick what you don't want to see. Hidden feeds disappear from the sidebar, and their items from every list: All items, streams, For you, Saved, Liked and search. A stream hides by itself when all its feeds are hidden. Nothing is deleted: feeds are still fetched, and Homarr, MCP and your streams' RSS links don't change.</p>")
+    b.raw("<form id=\"hideform\"><div class=\"card hide\"><h2 style=\"margin-top:0\">Hide on this device</h2><p class=\"muted\">Tick what you don't want to see here; your other devices and browsers keep their own list. Hidden feeds disappear from Read and from the Feeds page, and their items from every list: All items, streams, For you, Saved, Liked and search. A stream hides by itself when all its feeds are hidden. Nothing is deleted: feeds are still fetched, and Homarr, MCP and your streams' RSS links don't change.</p>")
     let streams = list_streams(mut db)?
     if !streams.is_empty() {
         b.raw("<h4>Streams</h4>")
@@ -1160,13 +1241,13 @@ pub fn browse_page(mut db: bsqlite.Database, writer: bool) -> http.SafeHtml need
     for f in list_feeds(mut db)? { let _ = subscribed.insert(canonical_link(f.url)) }
     let all = curated_feeds()
     let b = http.HtmlBuf.with_capacity(160_000)
-    page_start(mut b, "Browse · Venna", "browse", "")
-    b.raw("<main style=\"max-width:1000px;margin:0 auto\">")
+    page_start(mut b, "Browse · Venna", "feeds", "")
+    b.raw("<main style=\"max-width:1000px;margin:0 auto\"><a class=\"up\" href=\"/feeds\">‹ Feeds</a>")
     if writer {
         b.raw("<div class=\"card\"><b>Suggest feeds for me</b><p class=\"muted\" style=\"margin:4px 0\">The LLM proposes sources from your taste profile; each one is fetched and checked before it is shown.</p><form id=\"suggest\" class=\"bar\"><input name=\"wish\" placeholder=\"Optional: what are you looking for? e.g. quantum physics news, Brazilian politics\" style=\"flex:1\"><button>Suggest feeds</button></form><div id=\"suggestions\"></div></div>")
     }
     b.raw("<div class=\"bar\"><h2>Curated feeds</h2><input id=\"filter\" placeholder=\"Filter by name or address\" style=\"flex:1;max-width:340px\"></div>")
-    b.raw("<p class=\"muted\">From <a href=\"https://github.com/plenaryapp/awesome-rss-feeds\" target=\"_blank\" rel=\"noopener\">awesome-rss-feeds</a> (CC0), each feed checked working on 2026-12-23.</p>")
+    b.raw("<p class=\"muted\">From <a href=\"https://github.com/plenaryapp/awesome-rss-feeds\" target=\"_blank\" rel=\"noopener\">awesome-rss-feeds</a> (CC0), plus a few added by hand; each feed was checked working in December 2026.</p>")
     for (kind, heading) in [("topic", "Topics"), ("country", "Countries")] {
         b.raw("<h3>")
         b.text(heading)

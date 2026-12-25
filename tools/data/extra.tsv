@@ -1,0 +1,36 @@
+country	Brazil	G1	https://g1.globo.com/rss/g1/
+country	Brazil	G1 Política	https://g1.globo.com/rss/g1/politica/
+country	Brazil	Agência Brasil	https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml
+country	Brazil	BBC News Brasil	https://feeds.bbci.co.uk/portuguese/rss.xml
+country	Brazil	CNN Brasil	https://www.cnnbrasil.com.br/feed/
+country	Brazil	Metrópoles	https://www.metropoles.com/feed
+country	Brazil	CartaCapital	https://www.cartacapital.com.br/feed/
+country	Brazil	CartaCapital Política	https://www.cartacapital.com.br/politica/feed/
+country	Brazil	Poder360	https://www.poder360.com.br/feed/
+country	Brazil	Intercept Brasil	https://www.intercept.com.br/feed/
+country	Brazil	Agência Pública	https://apublica.org/feed/
+country	Brazil	Exame	https://exame.com/feed/
+country	Brazil	Tecnoblog	https://tecnoblog.net/feed/
+topic	News	The Guardian	https://www.theguardian.com/international/rss
+topic	Politics: Brazil	G1 Política	https://g1.globo.com/rss/g1/politica/
+topic	Politics: Brazil	Agência Brasil Política	https://agenciabrasil.ebc.com.br/rss/politica/feed.xml
+topic	Politics: Brazil	CartaCapital Política	https://www.cartacapital.com.br/politica/feed/
+topic	Politics: Brazil	Congresso em Foco	https://www.congressoemfoco.com.br/feed
+topic	Politics: Brazil	Correio Braziliense Política	https://www.correiobraziliense.com.br/politica/rss.xml
+topic	Politics: Brazil	Gazeta do Povo República	https://www.gazetadopovo.com.br/feed/rss/republica.xml
+topic	Politics: Brazil	Jornal de Brasília Política	https://jornaldebrasilia.com.br/noticias/politica-e-poder/feed/
+topic	Politics: Brazil	JOTA	https://www.jota.info/feed
+topic	Politics: Brazil	Jovem Pan Política	https://jovempan.com.br/noticias/politica/feed
+topic	Politics: Brazil	Poder360	https://www.poder360.com.br/feed/
+topic	Politics: Brazil	Veja Política	https://veja.abril.com.br/politica/feed/
+topic	Politics: Brazil	Câmara dos Deputados: Política	https://www.camara.leg.br/noticias/rss/dinamico/POLITICA
+topic	Politics: World	BBC News: Politics (UK)	https://feeds.bbci.co.uk/news/politics/rss.xml
+topic	Politics: World	The Guardian: Politics (UK)	https://www.theguardian.com/politics/rss
+topic	Politics: World	The Guardian: US politics	https://www.theguardian.com/us-news/us-politics/rss
+topic	Politics: World	New York Times: Politics	https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml
+topic	Politics: World	Washington Post: Politics	https://feeds.washingtonpost.com/rss/politics
+topic	Politics: World	NPR: Politics	https://feeds.npr.org/1014/rss.xml
+topic	Politics: World	Politico: Politics	https://rss.politico.com/politics-news.xml
+topic	Politics: World	CNBC: Politics	https://www.cnbc.com/id/10000113/device/rss/rss.html
+topic	Politics: World	Foreign Policy	https://foreignpolicy.com/feed/
+topic	Politics: World	The Conversation: Politics (UK)	https://theconversation.com/uk/politics/articles.atom

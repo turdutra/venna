@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS stream_scores (
     model TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (stream_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS hidden_on (
+    device TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    PRIMARY KEY (device, kind, key)
+);
 "
 
 /// Keep feeds.unread equal to the feed's unread item count, so counts never scan items.
@@ -124,7 +130,7 @@ priv const MIGRATIONS: [str; 24] = [
     "ALTER TABLE stream_feeds ADD COLUMN picked INTEGER NOT NULL DEFAULT 1",
     // A web page read with CSS selectors (PageRule as JSON); "" for an RSS/Atom feed.
     "ALTER TABLE feeds ADD COLUMN page_rule TEXT NOT NULL DEFAULT ''",
-    // 1: hidden from the reader (Settings); hidden categories are the meta key "hidden_categories".
+    // No longer used: hiding is per device now (hidden_on).
     "ALTER TABLE feeds ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE streams ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
 ]
@@ -375,6 +381,8 @@ pub fn remove_feed(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails
 priv fn remove_feed_rows(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fails { StoreError } {
     let _ = run(mut db, "DELETE FROM items WHERE feed_id = ?", [int(id)])?
     let _ = run(mut db, "DELETE FROM stream_feeds WHERE feed_id = ?", [int(id)])?
+    // Ids can be used again: a new feed must not start hidden.
+    let _ = run(mut db, "DELETE FROM hidden_on WHERE kind = 'feed' AND key = ?", [text("$id")])?
     let _ = run(mut db, "DELETE FROM feeds WHERE id = ?", [int(id)])?
 }
 
@@ -474,8 +482,8 @@ pub fn set_stream_categories(mut db: bsqlite.Database, id: i64, categories: str)
 
 // ---- hidden from the reader ----
 
-/// What you hid in Settings. Only the web reader leaves these out: polling, scoring, streams served
-/// as RSS, Homarr and MCP are unchanged.
+/// What you hid in Settings, on one device: each browser or installed app has its own list. Only the
+/// web pages leave these out: polling, scoring, streams served as RSS, Homarr and MCP are unchanged.
 @derive(Eq, Show, std.Json)
 pub struct Hidden {
     pub feeds: Vec<i64> = []
@@ -483,27 +491,33 @@ pub struct Hidden {
     pub categories: Vec<str> = []
 }
 
-pub fn load_hidden(mut db: bsqlite.Database) -> Hidden needs { std.sys.Fs } fails { StoreError } {
-    let f = select(mut db, "SELECT id FROM feeds WHERE hidden = 1 ORDER BY id", [])?
-    let s = select(mut db, "SELECT id FROM streams WHERE hidden = 1 ORDER BY id", [])?
-    let list = meta_get(mut db, "hidden_categories")?
-    Hidden {
-        feeds: [cell_int(f, r, 0) for r in 0..f.len()],
-        streams: [cell_int(s, r, 0) for r in 0..s.len()],
-        categories: [c.trim() for c in list.split(",") if !c.trim().is_empty()],
+/// `device`: the browser's view cookie; "" (none yet) hides nothing.
+pub fn load_hidden(mut db: bsqlite.Database, device: str) -> Hidden needs { std.sys.Fs } fails { StoreError } {
+    let h = Hidden {}
+    if device.is_empty() { return h }
+    let rs = select(mut db, "SELECT kind, key FROM hidden_on WHERE device = ? ORDER BY kind, key", [text(device)])?
+    for r in 0..rs.len() {
+        let kind = cell_str(rs, r, 0)
+        let key = cell_str(rs, r, 1)
+        if kind == "cat" { h.categories.push(key) }
+        else if kind == "feed" { h.feeds.push(std.num.parse_i64(key) ?? 0) }
+        else { h.streams.push(std.num.parse_i64(key) ?? 0) }
     }
+    h
 }
 
-/// Replace the whole selection.
-pub fn save_hidden(mut db: bsqlite.Database, h: Hidden) needs { std.sys.Fs } fails { StoreError } {
+/// Replace the device's whole selection.
+pub fn save_hidden(mut db: bsqlite.Database, device: str, h: Hidden) needs { std.sys.Fs } fails { StoreError } {
+    let rows: Vec<(str, str)> = []
+    for id in h.feeds { rows.push(("feed", "$id")) }
+    for id in h.streams { rows.push(("stream", "$id")) }
+    for c in h.categories { if !clean_category(c).is_empty() { rows.push(("cat", clean_category(c))) } }
     txn_begin(mut db)?
     let r = try {
-        let _ = run(mut db, "UPDATE feeds SET hidden = 0 WHERE hidden = 1", [])?
-        let _ = run(mut db, "UPDATE streams SET hidden = 0 WHERE hidden = 1", [])?
-        for id in h.feeds { let _ = run(mut db, "UPDATE feeds SET hidden = 1 WHERE id = ?", [int(id)])? }
-        for id in h.streams { let _ = run(mut db, "UPDATE streams SET hidden = 1 WHERE id = ?", [int(id)])? }
-        let cats = std.text.join([clean_category(c) for c in h.categories if !clean_category(c).is_empty()], ",")
-        meta_set(mut db, "hidden_categories", cats)?
+        let _ = run(mut db, "DELETE FROM hidden_on WHERE device = ?", [text(device)])?
+        for (kind, key) in rows {
+            let _ = run(mut db, "INSERT OR IGNORE INTO hidden_on (device, kind, key) VALUES (?, ?, ?)", [text(device), text(kind), text(key)])?
+        }
     }
     if r is .Err(e) { txn_rollback(mut db); fail e }
     txn_commit(mut db)?
@@ -1145,6 +1159,7 @@ pub fn delete_stream(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs } fai
     let _ = run(mut db, "DELETE FROM stream_feeds WHERE stream_id = ?", [int(id)])?
     let _ = run(mut db, "DELETE FROM stream_scores WHERE stream_id = ?", [int(id)])?
     let _ = run(mut db, "DELETE FROM profiles WHERE stream_id = ?", [int(id)])?
+    let _ = run(mut db, "DELETE FROM hidden_on WHERE kind = 'stream' AND key = ?", [text("$id")])?
     let _ = run(mut db, "DELETE FROM streams WHERE id = ?", [int(id)])?
 }
 

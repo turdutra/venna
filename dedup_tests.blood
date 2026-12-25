@@ -40,8 +40,8 @@ fn exercise_dedup(mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreEr
     let sb = save_stream(mut db, "B only", "b-only", [b], "", "")?
     assert list_items(mut db, ItemQuery { stream: sb })?.len() == 2
     // Hidden from the reader: A's items go, B's copies of the same articles stay and count once.
-    save_hidden(mut db, Hidden { feeds: [a] })?
-    let hide = hidden_feed_ids(mut db, load_hidden(mut db)?)?
+    save_hidden(mut db, "phone", Hidden { feeds: [a] })?
+    let hide = hidden_feed_ids(mut db, load_hidden(mut db, "phone")?)?
     assert hide == [a]
     assert list_items(mut db, ItemQuery { hide: hide.clone() })?.len() == 2
     assert list_items(mut db, ItemQuery { hide: hide.clone(), unread_only: true, now })?.len() == 2

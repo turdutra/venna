@@ -81,8 +81,10 @@ fn exercise_feed_settings(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } 
     assert (get_feed(mut db, d)? ?? fail StoreError { detail: "x" }).category == "Physics"
     remove_feed(mut db, d)?
     // Hiding: a category hides its feeds; a stream hides once all its feeds are hidden.
-    save_hidden(mut db, Hidden { categories: ["OTHER"], feeds: [b] })?
-    let h = load_hidden(mut db)?
+    save_hidden(mut db, "phone", Hidden { categories: ["OTHER"], feeds: [b] })?
+    // Each device has its own list.
+    assert load_hidden(mut db, "desktop")? == Hidden {} && load_hidden(mut db, "")? == Hidden {}
+    let h = load_hidden(mut db, "phone")?
     let hide = hidden_feed_ids(mut db, h)?
     assert hide.contains(a) && hide.contains(b) && !hide.contains(c)
     assert !stream_hidden(st3, h, hide)
@@ -95,8 +97,13 @@ fn exercise_feed_settings(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } 
     // One feed opened inside a stream: only that feed is marked.
     assert mark_all_read_but(mut db, sid, c, now + 1, [])? == 0
     assert total_unread(mut db)? == left
-    save_hidden(mut db, Hidden {})?
-    assert load_hidden(mut db)? == Hidden {}
+    save_hidden(mut db, "phone", Hidden {})?
+    assert load_hidden(mut db, "phone")? == Hidden {}
+    // An unsubscribed feed leaves the lists: its id may be used again.
+    let e = add_feed(mut db, "https://e.test/feed", now)?
+    save_hidden(mut db, "phone", Hidden { feeds: [e] })?
+    remove_feed(mut db, e)?
+    assert load_hidden(mut db, "phone")? == Hidden {}
     // Unread counts follow category members.
     let counts = stream_unread_counts(mut db, [])?
     assert counts.len() == 1

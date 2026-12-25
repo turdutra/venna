@@ -28,7 +28,7 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
   there starts in that category.
 - **Read by stream**: the start page shows your streams with their newest titles; open one to read all of
   it or one of its feeds. All items, Saved, Liked and single feeds are one step away.
-- **Hide in the reader**: hide feeds, whole categories or streams from the web app (Settings) without
+- **Hide per device**: hide feeds, whole categories or streams on one phone or browser (Settings) without
   unsubscribing; a stream hides by itself when all its feeds are hidden.
 - **Cleanup rules**: an LLM looks at a few items of a feed and proposes rules (cut " - Site name" from
   titles, drop sponsored posts, take the link from another field, ...). You preview and approve them;

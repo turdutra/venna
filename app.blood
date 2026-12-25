@@ -496,8 +496,15 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     }
     if route == SAVE_HIDDEN {
         let h: Hidden = body(req)?
-        Shared.with_mutex(db) { mut d => save_hidden(mut d, h)? }
-        return http.Response.no_content()
+        // The list belongs to this browser; it gets its id with the first list it saves.
+        let device = view_id(req)
+        if device.is_empty() {
+            let made: Option<Vec<u8>> = try std.sys.Random.bytes(16)
+            let .Some(bytes) = made else { fail Problem { status: 500, message: "no random source on this host" } }
+            device = std.enc.hex_str(bytes)
+        }
+        Shared.with_mutex(db) { mut d => save_hidden(mut d, device, h)? }
+        return http.Response.no_content().with_added_header("Set-Cookie", view_cookie(device, s.public_url.starts_with("https://")))
     }
     if route == SAVE_PAGE_RULE {
         let id = id_param(req)?
@@ -763,8 +770,9 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         let before = if r.before == 0 { now_s() } else { r.before }
         // In the browser, what the reader hides is not marked.
         let browser = logged_in(req, s, now_s())
+        let device = view_id(req)
         let n = Shared.with_mutex(db) { mut d =>
-            let hide: Vec<i64> = if browser { hidden_feed_ids(mut d, load_hidden(mut d)?)? } else { [] }
+            let hide: Vec<i64> = if browser { hidden_feed_ids(mut d, load_hidden(mut d, device)?)? } else { [] }
             mark_all_read_but(mut d, r.stream, r.feed, before, hide)?
         }
         return http.Response.json(200, Count { count: n })
@@ -936,11 +944,14 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
     }
     if !logged_in(req, s, now) { return see_other("/login") }
     let now = now_s()
+    let device = view_id(req)
+    let hidden = Shared.with_mutex(db) { mut d => load_hidden(mut d, device)? }
+    let show = flag(query(req, "hidden"))
     let page = if route == UI_FEEDS {
         let writer = llm_ready(s.scoring.chat)
         let cat = clean_category(query(req, "category") ?? "")
         let none = flag(query(req, "uncategorised"))
-        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now, writer, cat, none)? }
+        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now, writer, cat, none, hidden, show)? }
     } else if route == UI_FEED {
         let id = std.num.parse_i64(param(req, 0)) ?? 0
         let fresh = flag(query(req, "new"))
@@ -952,17 +963,19 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
         let writer = llm_ready(s.scoring.chat)
         Shared.with_mutex(db) { mut d => browse_page(mut d, writer)? }
     } else if route == UI_SETTINGS {
-        Shared.with_mutex(db) { mut d => settings_page(mut d, s)? }
+        Shared.with_mutex(db) { mut d => settings_page(mut d, s, hidden)? }
     } else if route == UI_TASTE {
         let sid = id_query(query(req, "stream"))
         Shared.with_mutex(db) { mut d => taste_page(mut d, s, now, sid)? }
     } else if route == UI_STREAMS {
-        Shared.with_mutex(db) { mut d => streams_page(mut d, s)? }
+        Shared.with_mutex(db) { mut d => streams_page(mut d, s, hidden, show)? }
     } else {
         let v = view_of(req)
-        Shared.with_mutex(db) { mut d => reader_page(mut d, v, s.scoring, now, s.open_secret)? }
+        Shared.with_mutex(db) { mut d => reader_page(mut d, v, s.scoring, now, s.open_secret, hidden)? }
     }
-    http.Response.html(200, move page).with_header("Cache-Control", "no-store")
+    let r = http.Response.html(200, move page).with_header("Cache-Control", "no-store")
+    if device.is_empty() || (route != UI_HOME && route != UI_SETTINGS) { return r }
+    r.with_added_header("Set-Cookie", view_cookie(device, s.public_url.starts_with("https://")))
 }
 
 /// Routes that wait on the network or a model. At most SLOW_LIMIT run at once, so the other
