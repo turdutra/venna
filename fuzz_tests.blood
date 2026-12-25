@@ -71,7 +71,7 @@ test "fuzz feed-facing functions" {
                 if pub_at > 1798043427 { pub_at = 1798043427 }
                 let row = row_of(it, pub_at)
                 let b = http.HtmlBuf.new()
-                push_item(mut b, row, 1798043427, "k")
+                push_item(mut b, row, 1798043427, "k", 0)
                 let h = b.finish()
                 sink = sink + h.as_str().len()
                 sink = sink + render_rss("n", "u", "b", [row_of(it, pub_at)], 1798043427, "k").len() + render_atom("n", "u", "b", [row_of(it, pub_at)], 1798043427, "k").len()

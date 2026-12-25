@@ -55,4 +55,7 @@ test "unquoted attribute values keep their slashes" {
 
 test "older items keep the search" {
     assert view_href(View { search: "kyiv metro", page: 2 }) == "/?q=kyiv%20metro&page=2"
+    // Everything is asked for by name (plain / picks a stream); a feed can be open inside a stream.
+    assert view_href(View { page: 1 }) == "/?all=1&page=1"
+    assert view_href(View { stream: 3, feed: 7, unread: false }) == "/?stream=3&feed=7&unread=0"
 }

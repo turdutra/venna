@@ -31,14 +31,28 @@ code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:12px}.mu
 .feeds label{display:inline-block;margin:2px 10px 2px 0;font-size:14px}label.link{text-decoration:underline;cursor:pointer}
 .cur{display:flex;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--line);font-size:14px}.cur .u{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 details.grp>summary{cursor:pointer;padding:6px 0;font-weight:600}details.grp>summary .n{color:var(--muted);font-weight:400;font-size:12px}.more{display:block;margin:14px auto}
-details.side>summary{display:none}
+aside h4 a{display:inline;padding:0;font-size:inherit}aside h4 a:hover{background:none;color:var(--text)}
+.nest{margin:2px 0 6px 12px;padding-left:6px;border-left:2px solid var(--line)}.nest a{font-size:13px;padding:3px 8px}
+details.single{margin-top:16px}details.single>summary{cursor:pointer;padding:4px 6px;color:var(--muted);font-size:13px}
+.strip,.back{display:none}button.on{border-color:var(--accent);color:var(--accent);font-weight:600}.meta a.src{text-decoration:none}.meta a.src:hover{text-decoration:underline}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
+.card.stream{display:flex;flex-direction:column;gap:6px;margin:0;text-decoration:none;min-width:0}.card.stream:hover{border-color:var(--muted)}.card.stream .top{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:17px}
+.card.stream .top b{min-width:0}.badge{background:var(--accent);color:#fff;border-radius:12px;padding:1px 9px;font-size:13px;font-weight:600;flex:none}
+.card.stream .line{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card.stream .meta{margin-top:auto;padding-top:2px}.card.stream.done{opacity:.7}
+.hide h4{margin:14px 0 4px;font-size:14px}.hide h4 label{font-weight:600}.hide fieldset{border:0;padding:0;margin:0;min-width:0}.hide label{display:block;padding:5px 0;font-size:14px}.hide .muted{font-size:12px;font-weight:400}.hide fieldset.off>label{opacity:.45}
 .cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cats a{padding:5px 11px;border:1px solid var(--line);border-radius:16px;background:var(--panel);text-decoration:none;font-size:14px;max-width:100%}.cats a.on{border-color:var(--accent);color:var(--accent);font-weight:600}.cats .n{color:var(--muted);font-size:12px;font-weight:400;margin-left:5px}
 .combo{position:relative;display:block}.sugg{position:absolute;left:0;right:0;top:100%;z-index:5;margin-top:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.18);max-height:260px;overflow:auto}
 .sugg button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:9px 10px;background:none}.sugg button.on,.sugg button:hover{background:var(--chip)}
 header{padding-top:max(10px,env(safe-area-inset-top))}body{padding-bottom:env(safe-area-inset-bottom)}
 @media (max-width:760px){
 .wrap{grid-template-columns:1fr}aside{min-height:0;border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}
-details.side>summary{display:block;cursor:pointer;padding:6px 4px;color:var(--muted);font-size:14px}
+/* Phones: the start page has the cards, then the rest; inside a stream only its feeds, as a row to swipe. */
+.wrap aside{display:none}.wrap.home aside{display:block;order:2;border-bottom:0;padding:4px 12px 20px}.wrap.home .sidestreams{display:none}.wrap.plain aside{order:0;padding-bottom:4px}
+.home .every{display:grid;grid-template-columns:1fr 1fr;gap:8px}.home .every a{border:1px solid var(--line);background:var(--panel);padding:10px 12px;font-size:15px}
+details.single>summary{padding:10px 4px;font-size:15px}details.single a{padding:9px 8px;font-size:15px}
+.back{display:inline-block;padding:4px 0 8px;color:var(--muted);text-decoration:none;font-size:14px}
+.strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px 6px;padding:2px 12px}.strip::-webkit-scrollbar{display:none}
+.strip a{flex:none;padding:7px 12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);text-decoration:none;font-size:14px;white-space:nowrap;max-width:75vw;overflow:hidden;text-overflow:ellipsis}.strip a.on{border-color:var(--accent);color:var(--accent);font-weight:600}.strip .n{color:var(--muted);font-size:12px;font-weight:400;margin-left:5px}
 header{gap:10px;padding-left:12px;padding-right:12px;flex-wrap:wrap}header nav a{margin-right:8px}header form{margin-left:0;flex:1 0 100%}header form input{width:100%}
 main{padding:8px 12px}.bar h2{flex:1 0 100%;font-size:17px}.bar button{padding:8px 10px}
 .item{padding:12px 0}.item a.t{font-size:16px}.thumb{width:72px;height:54px}.acts{flex-direction:column;gap:0}.acts button{font-size:19px;padding:6px 8px;opacity:.55}
@@ -50,7 +64,8 @@ td,th{padding:6px 4px}table td:nth-child(3),table th:nth-child(3){display:none}
 
 priv const JS: str = r##"
 if('serviceWorker' in navigator && window.isSecureContext){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
-if(matchMedia('(max-width:760px)').matches){const d=document.querySelector('details.side');if(d)d.removeAttribute('open')}
+if(matchMedia('(max-width:760px)').matches){const d=document.querySelector('.plain details.single');if(d)d.removeAttribute('open')}
+{const s=document.querySelector('.strip'),a=s&&s.querySelector('.on');if(a)s.scrollLeft=a.offsetLeft-(s.clientWidth-a.offsetWidth)/2}
 async function api(method, path, body){
   const r = await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});
   if(!r.ok){let m=r.status+'';try{m=(await r.json()).detail||m}catch(e){};alert(m);throw new Error(m)}
@@ -61,6 +76,9 @@ function feedCategory(){const f=document.getElementById('addfeed');return f&&f.d
 function feedsBack(){let q='';try{q=sessionStorage.getItem('feedsFilter')||''}catch(e){}return '/feeds'+q}
 if(location.pathname==='/feeds'){try{sessionStorage.setItem('feedsFilter',location.search)}catch(e){}}
 {const a=document.getElementById('feedsback');if(a)a.href=feedsBack()}
+// Settings, Hide: a ticked category covers its feeds, so their own boxes are dimmed (and kept as they are).
+document.querySelectorAll('#hideform input[name=cat]').forEach(c=>{const fs=c.closest('fieldset');
+  const dim=()=>{fs.classList.toggle('off',c.checked);fs.querySelectorAll('input[name=feed]').forEach(i=>{i.disabled=c.checked})};c.addEventListener('change',dim);dim()});
 // A text box with suggestions (the categories you already use): a dropdown that filters as you type.
 // Not <datalist>: Firefox on Android has none, and phones hide it in the keyboard bar.
 document.querySelectorAll('input[data-list]').forEach(inp=>{
@@ -202,6 +220,8 @@ document.addEventListener('submit', async e=>{
   if(f.id==='accountform'){e.preventDefault();
     await api('PUT','/api/account',{current_password:f.current_password.value,user:f.user.value,new_password:f.new_password.value});
     alert('Account changed.');location.reload()}
+  if(f.id==='hideform'){e.preventDefault();const get=n=>[...f.querySelectorAll(`input[name=${n}]:checked`)].map(c=>c.value);
+    await api('PUT','/api/hidden',{feeds:get('feed').map(Number),streams:get('stream').map(Number),categories:get('cat')});location.reload()}
   if(f.id==='settingsform'){e.preventDefault();const c={};
     for(const el of f.querySelectorAll('[data-cfg]'))c[el.name]=el.value;
     await api('PUT','/api/settings',{config:c,clear_llm_api_key:f.clear_llm_api_key.checked,clear_decisions_api_key:f.clear_decisions_api_key.checked});
@@ -224,6 +244,8 @@ pub struct View {
     pub liked: bool = false
     pub foryou: bool = false
     pub unread: bool = true
+    /// "All items" was asked for: plain `/` lets you pick a stream instead.
+    pub all: bool = false
     pub search: str = ""
     pub page: u64 = 0
 }
@@ -255,6 +277,7 @@ priv fn page_end(mut b: http.HtmlBuf) {
 
 priv fn view_href(v: View) -> str {
     let parts: Vec<str> = []
+    if v.stream == 0 && v.feed == 0 && !v.starred && !v.liked && !v.foryou && v.search.is_empty() { parts.push("all=1") }
     if v.stream != 0 { parts.push("stream=${v.stream}") }
     if v.feed != 0 { parts.push("feed=${v.feed}") }
     if v.starred { parts.push("starred=1") }
@@ -267,7 +290,7 @@ priv fn view_href(v: View) -> str {
         parts.push(move q)
     }
     if v.page > 0 { parts.push("page=${v.page}") }
-    if parts.is_empty() { "/" } else { "/?${std.text.join(parts, "&")}" }
+    "/?${std.text.join(parts, "&")}"
 }
 
 priv fn side_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bool, bad: bool) {
@@ -287,7 +310,8 @@ priv fn side_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bo
     b.raw("</a>")
 }
 
-priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str) {
+/// `stream`: the stream being read (0: none); the feed's name then opens that feed inside it.
+priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str, stream: i64) {
     b.raw(if it.read { "<div class=\"item read\"" } else { "<div class=\"item\"" })
     let _ = b.attr("data-id", "${it.id}")
     b.raw(">")
@@ -304,8 +328,12 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str) {
     if !direct { let _ = b.attr_url("href", "/open/${it.id}?s=${open_sig(secret, it.id)}") }
     b.raw(">")
     b.text(if it.title.is_empty() { "(untitled)" } else { plain_text(it.title) })
-    b.raw("</a><div class=\"meta\">")
-    b.text("${plain_text(it.feed_title)} · ${age_label(it.published, now)} ago")
+    b.raw("</a><div class=\"meta\"><a class=\"src\"")
+    let _ = b.attr_url("href", view_href(View { stream, feed: it.feed_id }))
+    b.raw(">")
+    b.text(plain_text(it.feed_title))
+    b.raw("</a>")
+    b.text(" · ${age_label(it.published, now)} ago")
     if it.score >= 0 { b.text(" · ${it.score}% match") }
     let hn = hn_story_id(if it.comments.is_empty() { it.link } else { it.comments })
     if !it.comments.is_empty() {
@@ -337,20 +365,112 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str) {
     b.raw("<button data-act=\"read\" title=\"Read / unread\">✓</button></div></div>")
 }
 
+/// One feed of the open stream, in the row phones swipe through.
+priv fn strip_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bool) {
+    b.raw(if on { "<a class=\"on\" aria-current=\"true\"" } else { "<a" })
+    let _ = b.attr_url("href", href)
+    b.raw(">")
+    b.text(label)
+    if count > 0 {
+        b.raw("<span class=\"n\">")
+        b.i64(count)
+        b.raw("</span>")
+    }
+    b.raw("</a>")
+}
+
+/// The feeds by themselves, grouped by category: folded away unless one is open (`current`) or
+/// there are no streams to read instead.
+priv fn push_single_feeds(mut b: http.HtmlBuf, mut db: bsqlite.Database, feeds: Vec<FeedRow>, hide: Vec<i64>, current: i64, unfold: bool) needs { std.sys.Fs } fails { StoreError } {
+    if feeds.is_empty() { return }
+    b.raw(if current != 0 || unfold { "<details class=\"single\" open>" } else { "<details class=\"single\">" })
+    b.raw("<summary>Single feeds</summary>")
+    let cats = list_categories(mut db)?
+    let named = !cats.is_empty()
+    cats.push("")
+    for c in cats {
+        let any = false
+        for f in feeds { if f.category == c && !hide.contains(f.id) { any = true } }
+        if !any { continue }
+        if named {
+            b.raw("<h4>")
+            b.text(if c.is_empty() { "Other feeds" } else { c.clone() })
+            b.raw("</h4>")
+        }
+        for f in feeds {
+            if f.category != c || hide.contains(f.id) { continue }
+            side_link(mut b, "/?feed=${f.id}", label_of(f), f.unread, current == f.id, !f.last_error.is_empty())
+        }
+    }
+    b.raw("</details>")
+}
+
+/// The start page: one card per stream, with its newest unread titles.
+priv fn push_stream_cards(mut b: http.HtmlBuf, mut db: bsqlite.Database, streams: Vec<StreamRow>, feeds: Vec<FeedRow>, counts: Vec<(i64, i64)>, hide: Vec<i64>, now: i64) needs { std.sys.Fs } fails { StoreError } {
+    b.raw("<div class=\"bar\"><h2>Your streams</h2><button data-act=\"pollall\">Refresh feeds</button><a href=\"/streams\"><button>Edit streams</button></a></div><div class=\"cards\">")
+    for s in streams {
+        let unread = stream_unread(mut db, s, counts, 100, now, hide)?
+        b.raw(if unread > 0 { "<a class=\"card stream\"" } else { "<a class=\"card stream done\"" })
+        let _ = b.attr_url("href", "/?stream=${s.id}")
+        b.raw("><span class=\"top\"><b>")
+        b.text(s.name)
+        b.raw("</b>")
+        if unread > 0 {
+            b.raw("<span class=\"badge\">")
+            b.i64(unread)
+            b.raw("</span>")
+        }
+        b.raw("</span>")
+        let newest = if unread > 0 { list_items(mut db, ItemQuery { stream: s.id, unread_only: true, limit: 3, now, hide: hide.clone() })? } else { [] }
+        for it in newest {
+            b.raw("<span class=\"line\">")
+            b.text(if it.title.is_empty() { "(untitled)" } else { plain_text(it.title) })
+            b.raw("</span>")
+        }
+        let n = 0u64
+        for f in feeds { if s.feed_ids.contains(f.id) && !hide.contains(f.id) { n = n + 1 } }
+        b.raw("<span class=\"meta\">")
+        b.text("${if n == 0 { "No feeds yet" } else if n == 1 { "1 feed" } else { "$n feeds" }}${if unread == 0 && n > 0 { " · all caught up" } else { "" }}")
+        b.raw("</span></a>")
+    }
+    b.raw("</div>")
+}
+
 /// `/`: the reader.
 pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i64, secret: str) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
     let feeds = list_feeds(mut db)?
     let streams = list_streams(mut db)?
-    let total = total_unread(mut db)?
-    let items = list_items(mut db, ItemQuery {
+    let hidden = load_hidden(mut db)?
+    let hide = hidden_feed_ids(mut db, hidden)?
+    let total = total_unread_but(mut db, hide)?
+    let listed = [s.clone() for s in streams if !stream_hidden(s, hidden, hide)]
+    // `/` is where you pick a stream; without streams it lists everything.
+    let start = view_href(v) == "/?all=1" && !v.all
+    let home = start && !listed.is_empty()
+    let plain_home = start && listed.is_empty()
+    // The feeds of the open stream, with their unread items as the stream filters them.
+    let inside: Vec<FeedRow> = []
+    for s in streams {
+        if s.id != v.stream { continue }
+        for f in feeds {
+            if !s.feed_ids.contains(f.id) || hide.contains(f.id) { continue }
+            let row = f.clone()
+            if f.unread > 0 && (!s.include.is_empty() || !s.exclude.is_empty()) {
+                row.unread = list_items(mut db, ItemQuery { stream: s.id, feed: f.id, unread_only: true, limit: 100, now })?.len().to_i64()
+            }
+            inside.push(move row)
+        }
+    }
+    let items = if home { [] } else { list_items(mut db, ItemQuery {
         stream: v.stream, feed: v.feed, starred_only: v.starred, vote: if v.liked { 1 } else { 0 },
         min_score: if v.foryou { sc.for_you_min } else { -1 },
         unread_only: v.unread && !v.starred && !v.liked, search: v.search.clone(),
-        limit: PAGE_SIZE + 1, offset: v.page * PAGE_SIZE, now,
-    })?
+        limit: PAGE_SIZE + 1, offset: v.page * PAGE_SIZE, now, hide: hide.clone(),
+    })? }
     let title = if v.stream != 0 {
         let n = ""
         for s in streams { if s.id == v.stream { n = s.name.clone() } }
+        for f in inside { if f.id == v.feed { n = "$n · ${label_of(f)}" } }
         n
     } else if v.feed != 0 {
         let n = ""
@@ -359,40 +479,41 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
     } else if v.foryou { "For you" } else if v.starred { "Saved" } else if v.liked { "Liked" } else if !v.search.is_empty() { "Search: ${v.search}" } else { "All items" }
 
     let b = http.HtmlBuf.with_capacity(64_000)
-    page_start(mut b, "$title · Venna", "read", v.search)
-    b.raw("<div class=\"wrap\"><aside><details class=\"side\" open><summary>Feeds &amp; streams</summary>")
-    let home = v.stream == 0 && v.feed == 0 && !v.starred && !v.liked && !v.foryou && v.search.is_empty()
-    side_link(mut b, "/", "All items", total, home, false)
+    page_start(mut b, if home { "Venna" } else { "$title · Venna" }, "read", v.search)
+    b.raw(if home { "<div class=\"wrap home\"><aside>" } else if plain_home { "<div class=\"wrap home plain\"><aside>" } else { "<div class=\"wrap\"><aside>" })
+    let counts = stream_unread_counts(mut db, hide)?
+    if !listed.is_empty() {
+        b.raw("<div class=\"sidestreams\"><h4><a href=\"/\">Streams</a></h4>")
+        for s in listed {
+            side_link(mut b, "/?stream=${s.id}", s.name, stream_unread(mut db, s, counts, 100, now, hide)?, v.stream == s.id && v.feed == 0, false)
+            if v.stream != s.id || inside.len() < 2 { continue }
+            // The open stream shows its feeds below it.
+            b.raw("<div class=\"nest\">")
+            for f in inside { side_link(mut b, view_href(View { stream: s.id, feed: f.id }), label_of(f), f.unread, v.feed == f.id, !f.last_error.is_empty()) }
+            b.raw("</div>")
+        }
+        b.raw("</div>")
+    }
+    b.raw("<h4>Everything</h4><div class=\"every\">")
+    let alone = v.stream == 0 && v.feed == 0
+    side_link(mut b, "/?all=1", "All items", total, alone && !home && !v.starred && !v.liked && !v.foryou && v.search.is_empty(), false)
     if !(sc.kind is .Off) {
-        let fy = list_items(mut db, ItemQuery { min_score: sc.for_you_min, unread_only: true, limit: 100, now })?.len().to_i64()
-        side_link(mut b, "/?foryou=1", "✨ For you", fy, v.foryou, false)
+        let fy = list_items(mut db, ItemQuery { min_score: sc.for_you_min, unread_only: true, limit: 100, now, hide: hide.clone() })?.len().to_i64()
+        side_link(mut b, "/?foryou=1", "✨ For you", fy, alone && v.foryou, false)
     }
-    side_link(mut b, "/?starred=1", "★ Saved", 0, v.starred, false)
-    side_link(mut b, "/?liked=1", "👍 Liked", 0, v.liked, false)
-    if !streams.is_empty() {
-        b.raw("<h4>Streams</h4>")
-        let counts = stream_unread_counts(mut db)?
-        for s in streams {
-            let unread = stream_unread(mut db, s, counts, 100, now)?
-            side_link(mut b, "/?stream=${s.id}", s.name, unread, v.stream == s.id, false)
-        }
+    side_link(mut b, "/?starred=1", "★ Saved", 0, alone && v.starred, false)
+    side_link(mut b, "/?liked=1", "👍 Liked", 0, alone && v.liked, false)
+    b.raw("</div>")
+    push_single_feeds(mut b, mut db, feeds, hide, if v.stream == 0 { v.feed } else { 0 }, listed.is_empty())?
+    b.raw("</aside><main>")
+    if home {
+        push_stream_cards(mut b, mut db, listed, feeds, counts, hide, now)?
+        b.raw("</main></div>")
+        page_end(mut b)
+        return b.finish()
     }
-    // Feeds grouped by category; feeds without one come last, under "Feeds".
-    let cats = list_categories(mut db)?
-    cats.push("")
-    for c in cats {
-        let any = false
-        for f in feeds { if f.category == c { any = true } }
-        if !any { continue }
-        b.raw("<h4>")
-        b.text(if c.is_empty() { if cats.len() > 1 { "Other feeds" } else { "Feeds" } } else { c.clone() })
-        b.raw("</h4>")
-        for f in feeds {
-            if f.category != c { continue }
-            side_link(mut b, "/?feed=${f.id}", label_of(f), f.unread, v.feed == f.id, !f.last_error.is_empty())
-        }
-    }
-    b.raw("</details></aside><main><div class=\"bar\"><h2>")
+    if !plain_home && !listed.is_empty() { b.raw("<a class=\"back\" href=\"/\">‹ Streams</a>") }
+    b.raw("<div class=\"bar\"><h2>")
     b.text(title)
     b.raw("</h2>")
     if v.stream != 0 && !(sc.kind is .Off) {
@@ -400,9 +521,7 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
         let fy = View { foryou: !v.foryou, page: 0, search: v.search.clone(), ..v }
         b.raw("<a")
         let _ = b.attr_url("href", view_href(fy))
-        b.raw("><button>")
-        b.text(if v.foryou { "Everything" } else { "✨ For you" })
-        b.raw("</button></a>")
+        b.raw(if v.foryou { "><button class=\"on\" aria-pressed=\"true\">✨ For you</button></a>" } else { "><button>✨ For you</button></a>" })
     }
     let toggle = View { unread: !v.unread, page: 0, search: v.search.clone(), ..v }
     b.raw("<a")
@@ -424,6 +543,16 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
         b.raw(">Mark all read</button>")
     }
     b.raw("<button data-act=\"pollall\">Refresh feeds</button></div>")
+    if inside.len() > 1 {
+        // Phones have no sidebar: the stream's feeds are a row to swipe through.
+        b.raw("<nav class=\"strip\" aria-label=\"Feeds in this stream\">")
+        strip_link(mut b, view_href(View { feed: 0, page: 0, search: v.search.clone(), ..v }), "All feeds", 0, v.feed == 0)
+        for f in inside { strip_link(mut b, view_href(View { feed: f.id, page: 0, search: v.search.clone(), ..v }), label_of(f), f.unread, v.feed == f.id) }
+        b.raw("</nav>")
+    }
+    if plain_home && !feeds.is_empty() && streams.is_empty() {
+        b.raw("<div class=\"card\">Combine feeds into <b>streams</b> and this page lets you pick one to read. <a href=\"/streams\">Make your first stream</a></div>")
+    }
     if items.is_empty() {
         b.raw("<p class=\"muted\">")
         b.text(if feeds.is_empty() { "No feeds yet. Add one under Feeds." }
@@ -432,7 +561,7 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
         b.raw("</p>")
     }
     let shown = std.num.min(items.len(), PAGE_SIZE)
-    for i in 0..shown { push_item(mut b, items[i], now, secret) }
+    for i in 0..shown { push_item(mut b, items[i], now, secret, v.stream) }
     if items.len() > PAGE_SIZE {
         let next = View { page: v.page + 1, search: v.search.clone(), ..v }
         b.raw("<a class=\"more\"")
@@ -958,6 +1087,7 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     cfg_input(mut b, "score_min_votes", "Votes needed before the LLM writes a profile", c.score_min_votes, "10", "")
     cfg_input(mut b, "score_daily_requests", "Judge requests per day, at most", c.score_daily_requests, "200", "")
     b.raw("</div><div class=\"bar\"><button>Save</button></div></form>")
+    push_hidden_form(mut b, mut db)?
     b.raw("<form id=\"accountform\"><div class=\"card\"><h2 style=\"margin-top:0\">Account</h2><p class=\"muted\">Changing the username or password logs out every other device.</p>")
     b.raw("<p><label>Username<br><input name=\"user\" autocomplete=\"username\" maxlength=\"64\" style=\"width:100%\"")
     let _ = b.attr("value", s.account.user)
@@ -968,6 +1098,60 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     b.raw("</div></main>")
     page_end(mut b)
     b.finish()
+}
+
+/// One "hide this" checkbox. `kind` is feed, stream or cat; `note` says why it is hidden anyway.
+priv fn hide_box(mut b: http.HtmlBuf, kind: str, value: str, label: str, on: bool, note: str) {
+    b.raw("<label><input type=\"checkbox\"")
+    let _ = b.attr("name", kind)
+    let _ = b.attr("value", value)
+    if on { b.raw(" checked") }
+    b.raw("> ")
+    b.text(label)
+    if !note.is_empty() {
+        b.raw(" <span class=\"muted\">")
+        b.text(note)
+        b.raw("</span>")
+    }
+    b.raw("</label>")
+}
+
+/// Settings: what the reader leaves out.
+priv fn push_hidden_form(mut b: http.HtmlBuf, mut db: bsqlite.Database) needs { std.sys.Fs } fails { StoreError } {
+    let feeds = list_feeds(mut db)?
+    if feeds.is_empty() { return }
+    let h = load_hidden(mut db)?
+    let hide = hidden_feed_ids(mut db, h)?
+    let hcats = [std.text.ascii_lower_str(c) for c in h.categories]
+    b.raw("<form id=\"hideform\"><div class=\"card hide\"><h2 style=\"margin-top:0\">Hide in the reader</h2><p class=\"muted\">Tick what you don't want to see. Hidden feeds disappear from the sidebar, and their items from every list: All items, streams, For you, Saved, Liked and search. A stream hides by itself when all its feeds are hidden. Nothing is deleted: feeds are still fetched, and Homarr, MCP and your streams' RSS links don't change.</p>")
+    let streams = list_streams(mut db)?
+    if !streams.is_empty() {
+        b.raw("<h4>Streams</h4>")
+        for s in streams {
+            let on = h.streams.contains(s.id)
+            hide_box(mut b, "stream", "${s.id}", s.name, on, if !on && stream_hidden(s, h, hide) { "hidden: all its feeds are" } else { "" })
+        }
+    }
+    let cats = list_categories(mut db)?
+    let named = !cats.is_empty()
+    cats.push("")
+    for c in cats {
+        let mine = [f.clone() for f in feeds if f.category == c]
+        if mine.is_empty() { continue }
+        b.raw("<fieldset>")
+        if c.is_empty() {
+            b.raw("<h4>")
+            b.text(if named { "Other feeds" } else { "Feeds" })
+            b.raw("</h4>")
+        } else {
+            b.raw("<h4>")
+            hide_box(mut b, "cat", c, c, hcats.contains(std.text.ascii_lower_str(c)), "whole category")
+            b.raw("</h4>")
+        }
+        for f in mine { hide_box(mut b, "feed", "${f.id}", label_of(f), h.feeds.contains(f.id), "") }
+        b.raw("</fieldset>")
+    }
+    b.raw("<div class=\"bar\" style=\"margin-top:12px\"><button>Save</button></div></div></form>")
 }
 
 /// `/browse`: the curated feed list, and LLM suggestions.

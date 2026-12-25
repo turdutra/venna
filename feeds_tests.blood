@@ -80,8 +80,25 @@ fn exercise_feed_settings(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } 
     start_in_category(mut db, d, "Other")?
     assert (get_feed(mut db, d)? ?? fail StoreError { detail: "x" }).category == "Physics"
     remove_feed(mut db, d)?
+    // Hiding: a category hides its feeds; a stream hides once all its feeds are hidden.
+    save_hidden(mut db, Hidden { categories: ["OTHER"], feeds: [b] })?
+    let h = load_hidden(mut db)?
+    let hide = hidden_feed_ids(mut db, h)?
+    assert hide.contains(a) && hide.contains(b) && !hide.contains(c)
+    assert !stream_hidden(st3, h, hide)
+    assert stream_hidden(st3, h, [b, c])
+    assert stream_hidden(st3, Hidden { streams: [sid] }, [])
+    assert !stream_hidden(StreamRow { id: 77, slug: "e", name: "e", include: "", exclude: "", feed_ids: [] }, h, hide)
+    // Mark all read leaves hidden feeds alone.
+    let left = total_unread(mut db)?
+    assert mark_all_read_but(mut db, 0, 0, now + 1, [a, b, c])? == 0
+    // One feed opened inside a stream: only that feed is marked.
+    assert mark_all_read_but(mut db, sid, c, now + 1, [])? == 0
+    assert total_unread(mut db)? == left
+    save_hidden(mut db, Hidden {})?
+    assert load_hidden(mut db)? == Hidden {}
     // Unread counts follow category members.
-    let counts = stream_unread_counts(mut db)?
+    let counts = stream_unread_counts(mut db, [])?
     assert counts.len() == 1
     st3.feed_ids.len().to_i64()
 }

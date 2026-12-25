@@ -57,7 +57,7 @@ pub fn bench_db_command(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     out.push(time_it("count_items unread", 10) { => (count_items(mut db, ItemQuery { unread_only: true }) ?? 0).to_u64() })
     out.push(time_it("list_feeds", 10) { => (list_feeds(mut db) ?? []).len() })
     out.push(time_it("list_streams", 10) { => (list_streams(mut db) ?? []).len() })
-    out.push(time_it("stream_unread_counts", 10) { => (stream_unread_counts(mut db) ?? []).len() })
+    out.push(time_it("stream_unread_counts", 10) { => (stream_unread_counts(mut db, []) ?? []).len() })
     out.push(time_it("search 'quantum' limit 50", 5) { => (list_items(mut db, ItemQuery { search: "quantum", limit: 50 }) ?? []).len() })
     out.push("--- raw SQL ---\n")
     for (label, sql) in [

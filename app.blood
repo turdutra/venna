@@ -240,6 +240,7 @@ priv const SUGGEST_PAGE: u32 = 58
 priv const PREVIEW_PAGE: u32 = 59
 priv const ADD_PAGE: u32 = 60
 priv const SAVE_PAGE_RULE: u32 = 61
+priv const SAVE_HIDDEN: u32 = 62
 priv const UI_FEED: u32 = 29
 priv const GET_SETTINGS: u32 = 48
 priv const PUT_SETTINGS: u32 = 49
@@ -255,6 +256,7 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Post, path: "/api/feeds/{id}/recipe/preview", id: PREVIEW_RECIPE },
         Route { method: .Put, path: "/api/feeds/{id}/recipe", id: SAVE_RECIPE },
         Route { method: .Put, path: "/api/feeds/{id}/page-rule", id: SAVE_PAGE_RULE },
+        Route { method: .Put, path: "/api/hidden", id: SAVE_HIDDEN },
         Route { method: .Post, path: "/api/pages/suggest", id: SUGGEST_PAGE },
         Route { method: .Post, path: "/api/pages/preview", id: PREVIEW_PAGE },
         Route { method: .Post, path: "/api/pages", id: ADD_PAGE },
@@ -491,6 +493,11 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         Shared.with_mutex(db) { mut d => start_in_category(mut d, id, ask.category)? }
         let first = poll_feed(db, id, url)
         return http.Response.json(201, Created { id, poll: .Some(first) })
+    }
+    if route == SAVE_HIDDEN {
+        let h: Hidden = body(req)?
+        Shared.with_mutex(db) { mut d => save_hidden(mut d, h)? }
+        return http.Response.no_content()
     }
     if route == SAVE_PAGE_RULE {
         let id = id_param(req)?
@@ -754,7 +761,12 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
             return http.Response.json(200, Count { count: n })
         }
         let before = if r.before == 0 { now_s() } else { r.before }
-        let n = Shared.with_mutex(db) { mut d => mark_all_read(mut d, r.stream, r.feed, before)? }
+        // In the browser, what the reader hides is not marked.
+        let browser = logged_in(req, s, now_s())
+        let n = Shared.with_mutex(db) { mut d =>
+            let hide: Vec<i64> = if browser { hidden_feed_ids(mut d, load_hidden(mut d)?)? } else { [] }
+            mark_all_read_but(mut d, r.stream, r.feed, before, hide)?
+        }
         return http.Response.json(200, Count { count: n })
     }
     if route == STREAMS {
@@ -855,6 +867,7 @@ priv fn needs_session(route: u32) -> bool {
         || route == UPDATE_FEED || route == OPML_EXPORT
         || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SAVE_RECIPE
         || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE || route == SAVE_PAGE_RULE
+        || route == SAVE_HIDDEN
 }
 
 priv fn see_other(to: str) -> http.Response {
@@ -870,6 +883,7 @@ priv fn view_of(req: http.Request) -> View {
         liked: (query(req, "liked") ?? "") == "1",
         foryou: (query(req, "foryou") ?? "") == "1",
         unread: unread != "0",
+        all: (query(req, "all") ?? "") == "1" || unread == "0" || (query(req, "page") ?? "0") != "0",
         search: (query(req, "q") ?? "").trim(),
         page: std.num.min(std.num.parse_u64(query(req, "page") ?? "0") ?? 0, 10_000),
     }

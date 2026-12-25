@@ -95,7 +95,7 @@ CREATE INDEX IF NOT EXISTS items_starred ON items (starred, published);
 CREATE INDEX IF NOT EXISTS items_vote ON items (vote, published);
 "
 
-priv const MIGRATIONS: [str; 22] = [
+priv const MIGRATIONS: [str; 24] = [
     "ALTER TABLE items ADD COLUMN vote INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE items ADD COLUMN score INTEGER NOT NULL DEFAULT -1",
     "ALTER TABLE items ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
@@ -124,6 +124,9 @@ priv const MIGRATIONS: [str; 22] = [
     "ALTER TABLE stream_feeds ADD COLUMN picked INTEGER NOT NULL DEFAULT 1",
     // A web page read with CSS selectors (PageRule as JSON); "" for an RSS/Atom feed.
     "ALTER TABLE feeds ADD COLUMN page_rule TEXT NOT NULL DEFAULT ''",
+    // 1: hidden from the reader (Settings); hidden categories are the meta key "hidden_categories".
+    "ALTER TABLE feeds ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE streams ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
 ]
 
 @derive(Eq, Show)
@@ -245,6 +248,8 @@ pub struct ItemQuery {
     /// (bsqlite scans an index range for `published >= ?`, but scans the whole table for a bare
     /// ORDER BY ... LIMIT). 0 searches everything at once.
     pub now: i64 = 0
+    /// Leave out these feeds (hidden_feed_ids), except when `feed` asks for one by itself.
+    pub hide: Vec<i64> = []
 }
 
 // ---- value helpers ----
@@ -465,6 +470,59 @@ pub fn start_in_category(mut db: bsqlite.Database, id: i64, category: str) needs
 pub fn set_stream_categories(mut db: bsqlite.Database, id: i64, categories: str) needs { std.sys.Fs } fails { StoreError } {
     let cats = std.text.join([clean_category(c) for c in categories.split(",") if !clean_category(c).is_empty()], ", ")
     let _ = run(mut db, "UPDATE streams SET categories = ? WHERE id = ?", [text(cats), int(id)])?
+}
+
+// ---- hidden from the reader ----
+
+/// What you hid in Settings. Only the web reader leaves these out: polling, scoring, streams served
+/// as RSS, Homarr and MCP are unchanged.
+@derive(Eq, Show, std.Json)
+pub struct Hidden {
+    pub feeds: Vec<i64> = []
+    pub streams: Vec<i64> = []
+    pub categories: Vec<str> = []
+}
+
+pub fn load_hidden(mut db: bsqlite.Database) -> Hidden needs { std.sys.Fs } fails { StoreError } {
+    let f = select(mut db, "SELECT id FROM feeds WHERE hidden = 1 ORDER BY id", [])?
+    let s = select(mut db, "SELECT id FROM streams WHERE hidden = 1 ORDER BY id", [])?
+    let list = meta_get(mut db, "hidden_categories")?
+    Hidden {
+        feeds: [cell_int(f, r, 0) for r in 0..f.len()],
+        streams: [cell_int(s, r, 0) for r in 0..s.len()],
+        categories: [c.trim() for c in list.split(",") if !c.trim().is_empty()],
+    }
+}
+
+/// Replace the whole selection.
+pub fn save_hidden(mut db: bsqlite.Database, h: Hidden) needs { std.sys.Fs } fails { StoreError } {
+    txn_begin(mut db)?
+    let r = try {
+        let _ = run(mut db, "UPDATE feeds SET hidden = 0 WHERE hidden = 1", [])?
+        let _ = run(mut db, "UPDATE streams SET hidden = 0 WHERE hidden = 1", [])?
+        for id in h.feeds { let _ = run(mut db, "UPDATE feeds SET hidden = 1 WHERE id = ?", [int(id)])? }
+        for id in h.streams { let _ = run(mut db, "UPDATE streams SET hidden = 1 WHERE id = ?", [int(id)])? }
+        let cats = std.text.join([clean_category(c) for c in h.categories if !clean_category(c).is_empty()], ",")
+        meta_set(mut db, "hidden_categories", cats)?
+    }
+    if r is .Err(e) { txn_rollback(mut db); fail e }
+    txn_commit(mut db)?
+}
+
+/// Every hidden feed: hidden by itself, or in a hidden category.
+pub fn hidden_feed_ids(mut db: bsqlite.Database, h: Hidden) -> Vec<i64> needs { std.sys.Fs } fails { StoreError } {
+    if h.categories.is_empty() { return h.feeds.clone() }
+    let keys = [std.text.ascii_lower_str(c) for c in h.categories]
+    let rs = select(mut db, "SELECT id, category FROM feeds", [])?
+    [cell_int(rs, r, 0) for r in 0..rs.len()
+        if h.feeds.contains(cell_int(rs, r, 0)) || keys.contains(std.text.ascii_lower_str(cell_str(rs, r, 1)))]
+}
+
+/// A stream is hidden by itself, or when it has feeds and all of them are hidden.
+pub fn stream_hidden(s: StreamRow, h: Hidden, hide: Vec<i64>) -> bool {
+    if h.streams.contains(s.id) { return true }
+    for f in s.feed_ids { if !hide.contains(f) { return false } }
+    !s.feed_ids.is_empty()
 }
 
 /// Feed id -> the secret parts of its address (empty for plain public feeds), for agent_rows.
@@ -692,9 +750,14 @@ pub fn list_items(mut db: bsqlite.Database, q: ItemQuery) -> Vec<ItemRow> needs 
         // Few unread items: read exactly those, through (feed_id, read, published).
         let rs = select(mut db, "SELECT id, unread FROM feeds WHERE unread > 0", [])?
         let n: i64 = 0
-        for r in 0..rs.len() { n = n + cell_int(rs, r, 1) }
+        let ids: Vec<i64> = []
+        for r in 0..rs.len() {
+            if q.hide.contains(cell_int(rs, r, 0)) { continue }
+            n = n + cell_int(rs, r, 1)
+            ids.push(cell_int(rs, r, 0))
+        }
         if n == 0 { return [] }
-        if n <= 2000 { return list_in_feeds(mut db, q, 0, [cell_int(rs, r, 0) for r in 0..rs.len()])? }
+        if n <= 2000 { return list_in_feeds(mut db, q, 0, ids)? }
     }
     if q.now > 0 && q.stream == 0 && q.feed == 0 && !q.starred_only && q.vote == 0 {
         for w in WINDOWS {
@@ -743,6 +806,13 @@ priv fn list_in_feeds(mut db: bsqlite.Database, q: ItemQuery, since: i64, only: 
     if q.feed != 0 {
         if q.stream != 0 && !feeds.contains(q.feed) { return [] }
         feeds = [q.feed]
+    } else if !q.hide.is_empty() {
+        if feeds.is_empty() {
+            cond.push(" AND i.feed_id NOT IN (${std.text.join(["$id" for id in q.hide], ",")})")
+        } else {
+            feeds = [f for f in feeds if !q.hide.contains(f)]
+            if feeds.is_empty() { return [] }
+        }
     }
     if since > 0 {
         cond.push(" AND i.published >= ?")
@@ -913,13 +983,23 @@ pub fn mark_ids_read(mut db: bsqlite.Database, ids: Vec<i64>, read: bool, now: i
 
 /// Mark every item of a stream (or feed, or everything when both are 0) published up to `before` as read.
 pub fn mark_all_read(mut db: bsqlite.Database, stream: i64, feed: i64, before: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
-    let feeds: Vec<i64> = if stream != 0 {
+    mark_all_read_but(mut db, stream, feed, before, [])?
+}
+
+/// `mark_all_read` without the feeds in `hide` (what the reader does not show stays unread),
+/// unless `feed` names one.
+pub fn mark_all_read_but(mut db: bsqlite.Database, stream: i64, feed: i64, before: i64, hide: Vec<i64>) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    // A feed opened inside a stream marks that feed, not the whole stream.
+    let feeds: Vec<i64> = if feed != 0 { [feed] } else if stream != 0 {
         if get_stream(mut db, stream)? is .Some(s) { s.feed_ids.clone() } else { [] }
-    } else if feed != 0 { [feed] } else { [f.id for f in list_feeds(mut db)? if f.unread > 0] }
+    } else { [f.id for f in list_feeds(mut db)? if f.unread > 0] }
     let _ = db.exec("BEGIN") catch { e => fail db_fail("begin", e) }
     let n: i64 = 0
     let done = try {
-        for f in feeds { n = n + run(mut db, "UPDATE items SET read = 1 WHERE feed_id = ? AND read = 0 AND published <= ?", [int(f), int(before)])? }
+        for f in feeds {
+            if feed == 0 && hide.contains(f) { continue }
+            n = n + run(mut db, "UPDATE items SET read = 1 WHERE feed_id = ? AND read = 0 AND published <= ?", [int(f), int(before)])?
+        }
         // Copies of read articles in other feeds are read too.
         let rs = select(mut db, "SELECT id, dup_of, read FROM items WHERE dup_of > 0", [])?
         let read_groups: Set<i64> = Set.new()
@@ -1318,8 +1398,9 @@ pub fn count_items(mut db: bsqlite.Database, q: ItemQuery) -> i64 needs { std.sy
 }
 
 /// Unread items per stream in one query: (stream id, count).
-pub fn stream_unread_counts(mut db: bsqlite.Database) -> Vec<(i64, i64)> needs { std.sys.Fs } fails { StoreError } {
-    let rs = select(mut db, "SELECT sf.stream_id, sum(f.unread) FROM stream_feeds sf JOIN feeds f ON f.id = sf.feed_id GROUP BY sf.stream_id", [])?
+pub fn stream_unread_counts(mut db: bsqlite.Database, hide: Vec<i64>) -> Vec<(i64, i64)> needs { std.sys.Fs } fails { StoreError } {
+    let but = if hide.is_empty() { "" } else { "WHERE f.id NOT IN (${std.text.join(["$id" for id in hide], ",")})" }
+    let rs = select(mut db, "SELECT sf.stream_id, sum(f.unread) FROM stream_feeds sf JOIN feeds f ON f.id = sf.feed_id $but GROUP BY sf.stream_id", [])?
     [(cell_int(rs, r, 0), cell_int(rs, r, 1)) for r in 0..rs.len()]
 }
 
@@ -1330,13 +1411,30 @@ pub fn total_unread(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails 
     cell_int(rs, 0, 0) - cell_int(dups, 0, 0)
 }
 
+/// `total_unread` of what the reader shows: without the feeds in `hide`.
+pub fn total_unread_but(mut db: bsqlite.Database, hide: Vec<i64>) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    if hide.is_empty() { return total_unread(mut db)? }
+    let rs = select(mut db, "SELECT id, unread FROM feeds WHERE unread > 0", [])?
+    let n: i64 = 0
+    for r in 0..rs.len() { if !hide.contains(cell_int(rs, r, 0)) { n = n + cell_int(rs, r, 1) } }
+    // Copies of one article count once, and the first copy may sit in a hidden feed.
+    let dups = select(mut db, "SELECT i.dup_of, i.feed_id, o.feed_id FROM items i JOIN items o ON o.id = i.dup_of WHERE i.dup_of > 0 AND i.read = 0", [])?
+    let counted: Set<i64> = Set.new()
+    for r in 0..dups.len() {
+        if hide.contains(cell_int(dups, r, 1)) { continue }
+        let first = counted.insert(cell_int(dups, r, 0))
+        if !first || !hide.contains(cell_int(dups, r, 2)) { n = n - 1 }
+    }
+    n
+}
+
 /// Unread items of one stream. Exact for plain streams; a stream with keyword filters counts its
 /// newest matches up to `cap` (shown as "cap+").
 /// `counts` is stream_unread_counts(), read once per page rather than once per stream.
-pub fn stream_unread(mut db: bsqlite.Database, s: StreamRow, counts: Vec<(i64, i64)>, cap: u64, now: i64) -> i64 needs { std.sys.Fs } fails { StoreError } {
+pub fn stream_unread(mut db: bsqlite.Database, s: StreamRow, counts: Vec<(i64, i64)>, cap: u64, now: i64, hide: Vec<i64>) -> i64 needs { std.sys.Fs } fails { StoreError } {
     if s.include.is_empty() && s.exclude.is_empty() {
         for (id, n) in counts { if id == s.id { return n } }
         return 0
     }
-    list_items(mut db, ItemQuery { stream: s.id, unread_only: true, limit: cap, now })?.len().to_i64()
+    list_items(mut db, ItemQuery { stream: s.id, unread_only: true, limit: cap, now, hide: hide.clone() })?.len().to_i64()
 }

@@ -81,9 +81,9 @@ pub fn widget_data(mut db: bsqlite.Database, base: str, tabs: str, limit: u64, u
     let want_streams = tabs != "feeds" && !streams.is_empty()
     let want_feeds = tabs == "feeds" || tabs == "both" || streams.is_empty()
     if want_streams {
-        let counts = stream_unread_counts(mut db)?
+        let counts = stream_unread_counts(mut db, [])?
         for s in streams {
-            let unread = stream_unread(mut db, s, counts, 100, now)?
+            let unread = stream_unread(mut db, s, counts, 100, now, [])?
             let rows = list_items(mut db, ItemQuery { stream: s.id, unread_only, limit, now })?
             out.push(WidgetTab { key: "s${s.id}", name: s.name.clone(), unread, items: widget_items(rows, base, now, secret, guards) })
         }
