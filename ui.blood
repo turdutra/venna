@@ -76,31 +76,58 @@ async function api(method, path, body){
   if(!r.ok){let m=r.status+'';try{m=(await r.json()).detail||m}catch(e){};alert(m);throw new Error(m)}
   return r.status===204?null:r.json();
 }
+// A picture that does not open (some sites refuse other pages) or is only a counting dot leaves no empty box.
+{const bad=i=>i.classList.contains('thumb')&&i.complete&&i.naturalWidth<16&&i.remove();
+document.addEventListener('error',e=>{if(e.target.classList&&e.target.classList.contains('thumb'))e.target.remove()},true);
+document.addEventListener('load',e=>{if(e.target.tagName==='IMG')bad(e.target)},true);
+document.querySelectorAll('img.thumb').forEach(i=>{if(i.complete&&i.currentSrc)bad(i)})}
 // The Feeds page filtered by a category: new feeds start in it, and Save / Back return to the same filter.
 function feedCategory(){const f=document.getElementById('addfeed');return f&&f.dataset.category||''}
 function feedsBack(){let q='';try{q=sessionStorage.getItem('feedsFilter')||''}catch(e){}return '/feeds'+q}
 if(location.pathname==='/feeds'){try{sessionStorage.setItem('feedsFilter',location.search)}catch(e){}}
 {const a=document.getElementById('feedsback');if(a)a.href=feedsBack()}
+// Settings: the provider's models as suggestions, fetched when its key or address changes, or when
+// you first open the model field. Uses what is typed, saved or not.
+document.querySelectorAll('input[data-models]').forEach(inp=>{
+  const f=inp.form,kind=inp.dataset.models,note=document.getElementById('models_note_'+kind),dl=document.getElementById(inp.dataset.list);
+  const from=(kind==='chat'?['llm_provider','llm_base_url','llm_api_key','clear_llm_api_key']:['decisions_url','decisions_api_key','clear_decisions_api_key']).map(n=>f.elements[n]);
+  const say=(t,bad)=>{note.textContent=t||note.dataset.help;note.classList.toggle('err',!!bad)};
+  let run=0,done=false;
+  const load=async()=>{const me=++run;done=true;dl.textContent='';
+    if(kind==='chat'&&!f.elements.llm_provider.value){say('');return}
+    const c={};for(const el of f.querySelectorAll('[data-cfg]'))c[el.name]=el.value;say('Fetching the models…');
+    let r,j={};try{r=await fetch('/api/settings/models/'+kind,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:c,clear_llm_api_key:f.elements.clear_llm_api_key.checked,clear_decisions_api_key:f.elements.clear_decisions_api_key.checked})});j=await r.json()}catch(e){}
+    if(me!==run)return;
+    if(!r||!r.ok){done=false;say('Could not fetch the models: '+(j.detail||'no answer')+'. You can still type a name.',true);return}
+    for(const m of j.models){const o=document.createElement('option');o.value=m;dl.appendChild(o)}
+    let t=`${j.models.length} model${j.models.length===1?'':'s'} available: tap the field to choose.`;
+    if(j.base_url){f.elements.llm_base_url.value=j.base_url;t+=' Added /v1 to the base URL.'}
+    if(j.models.length===1&&!inp.value)inp.value=j.models[0];
+    else if(inp.value&&!j.models.includes(inp.value.trim()))t+=` “${inp.value.trim()}” is not one of them.`;
+    say(t);inp.dispatchEvent(new Event('options'))};
+  from.forEach(el=>el&&el.addEventListener('change',load));
+  inp.addEventListener('focus',()=>{if(!done)load()});
+});
 // Settings, Hide: a ticked category covers its feeds, so their own boxes are dimmed (and kept as they are).
 document.querySelectorAll('#hideform input[name=cat]').forEach(c=>{const fs=c.closest('fieldset');
   const dim=()=>{fs.classList.toggle('off',c.checked);fs.querySelectorAll('input[name=feed]').forEach(i=>{i.disabled=c.checked})};c.addEventListener('change',dim);dim()});
 // A text box with suggestions (the categories you already use): a dropdown that filters as you type.
 // Not <datalist>: Firefox on Android has none, and phones hide it in the keyboard bar.
 document.querySelectorAll('input[data-list]').forEach(inp=>{
-  const dl=document.getElementById(inp.dataset.list);const opts=dl?[...dl.options].map(o=>o.value).filter(Boolean):[];
-  if(!opts.length)return;
+  const dl=document.getElementById(inp.dataset.list);if(!dl)return;const all=()=>[...dl.options].map(o=>o.value).filter(Boolean);
   const wrap=document.createElement('span');wrap.className='combo';inp.parentNode.insertBefore(wrap,inp);wrap.appendChild(inp);
   const box=document.createElement('div');box.className='sugg';box.hidden=true;box.setAttribute('role','listbox');wrap.appendChild(box);
   let on=-1;
   const pick=v=>{inp.value=v;box.hidden=true;inp.dispatchEvent(new Event('change',{bubbles:true}))};
   const mark=i=>{const bs=box.querySelectorAll('button');on=Math.max(-1,Math.min(i,bs.length-1));bs.forEach((b,j)=>b.classList.toggle('on',j===on));if(on>=0)bs[on].scrollIntoView({block:'nearest'})};
-  const show=()=>{const q=inp.value.trim().toLowerCase();
-    const hits=opts.filter(o=>o.toLowerCase()!==q&&o.toLowerCase().includes(q)).sort((a,b)=>(b.toLowerCase().startsWith(q)?1:0)-(a.toLowerCase().startsWith(q)?1:0));
+  // On focus the whole list shows; typing narrows it.
+  const show=e=>{const opts=all();const q=e&&e.type==='input'?inp.value.trim().toLowerCase():'';
+    const hits=opts.filter(o=>o.toLowerCase().includes(q)&&(!q||o.toLowerCase()!==q)).sort((a,b)=>(b.toLowerCase().startsWith(q)?1:0)-(a.toLowerCase().startsWith(q)?1:0));
     box.textContent='';on=-1;
     for(const o of hits){const b=document.createElement('button');b.type='button';b.textContent=o;b.setAttribute('role','option');
       b.addEventListener('pointerdown',e=>{e.preventDefault();pick(o)});b.addEventListener('click',e=>{e.preventDefault();pick(o)});box.appendChild(b)}
     box.hidden=!hits.length};
-  inp.addEventListener('input',show);inp.addEventListener('focus',show);
+  inp.addEventListener('input',show);inp.addEventListener('focus',show);inp.addEventListener('options',()=>{if(document.activeElement===inp)show()});
   inp.addEventListener('blur',()=>setTimeout(()=>{box.hidden=true},150));
   inp.addEventListener('keydown',e=>{if(box.hidden)return;
     if(e.key==='ArrowDown'){e.preventDefault();mark(on+1)}else if(e.key==='ArrowUp'){e.preventDefault();mark(on-1)}
@@ -161,7 +188,7 @@ document.addEventListener('click', async e=>{
       document.getElementById('draft').hidden=false}finally{b.disabled=false;b.textContent=old}}
   if(a==='saveprofile'){const sid=document.getElementById('tasteform').dataset.stream;await api('PUT',`/api/profile?stream=${sid}`,{text:document.getElementById('profile').value});location.reload()}
   if(a==='scorenow'){b.disabled=true;b.textContent='Scoring…';try{await api('POST','/api/scoring/run')}finally{location.reload()}}
-  if(a==='sub'){b.disabled=true;b.textContent='Adding…';try{const r=await api('POST','/api/feeds',{url:b.dataset.url,category:feedCategory()});
+  if(a==='sub'){b.disabled=true;b.textContent='Adding…';try{const r=await api('POST','/api/feeds',{url:b.dataset.url,category:b.dataset.category||feedCategory()});
     if(b.closest('#choices')){location.href=`/feeds/${r.id}?new=1`;return}
     b.textContent=r.poll&&r.poll.error?'Added (fetch failed)':'✓ Added'}catch(e){b.disabled=false;b.textContent='Subscribe'}}
   if(a==='recipeask'||a==='recipepreview'){const box=document.getElementById('recipe');const id=box.dataset.id;const out=document.getElementById('recipeout');
@@ -322,6 +349,20 @@ priv fn side_link(mut b: http.HtmlBuf, href: str, label: str, count: i64, on: bo
     b.raw("</a>")
 }
 
+/// Some feeds repeat the title at the start or end of the text.
+pub fn without_title(text: str, title: str) -> str {
+    if title.len() < 15 { return text.clone() }
+    if text.starts_with(title) {
+        let rest = std.text.from_utf8_lossy(text[title.len()..text.len()]).trim()
+        // "Title goes on ..." is a sentence of its own, not a repeated title.
+        if !rest.is_empty() && rest.byte(0) >= 'a' && rest.byte(0) <= 'z' { return text.clone() }
+        for c in ["-", "–", "—", ":", ".", "|"] { if rest.starts_with(c) { rest = std.text.from_utf8_lossy(rest[c.len()..rest.len()]).trim() } }
+        return rest
+    }
+    if text.ends_with(title) { return std.text.from_utf8_lossy(text[0..text.len() - title.len()]).trim() }
+    text.clone()
+}
+
 /// `stream`: the stream being read (0: none); the feed's name then opens that feed inside it.
 priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str, stream: i64) {
     b.raw(if it.read { "<div class=\"item read\"" } else { "<div class=\"item\"" })
@@ -361,7 +402,7 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str, strea
     // hnrss summaries only repeat the links and counts shown above.
     let sum0 = if hn > 0 && it.summary.contains("Comments URL:") { "" } else { plain_text(it.summary) }
     // news.ycombinator.com/rss: the summary is only a "Comments" link, already shown above.
-    let sum = if hn > 0 && sum0.trim() == "Comments" { "" } else { sum0 }
+    let sum = if hn > 0 && sum0.trim() == "Comments" { "" } else { without_title(sum0, plain_text(it.title)) }
     if !sum.is_empty() {
         b.raw("<div class=\"sum\">")
         b.text(shorten(sum, 400))
@@ -1098,6 +1139,26 @@ priv fn cfg_input(mut b: http.HtmlBuf, name: str, label: str, value: str, placeh
     b.raw("</p>")
 }
 
+/// A model name with the provider's list as suggestions, filled in by the page's script. `kind`: chat or decisions.
+priv fn cfg_model(mut b: http.HtmlBuf, kind: str, name: str, label: str, value: str, placeholder: str, help: str) {
+    b.raw("<p><label>")
+    b.text(label)
+    b.raw("<br><input data-cfg autocomplete=\"off\" style=\"width:100%\"")
+    let _ = b.attr("name", name)
+    let _ = b.attr("value", value)
+    let _ = b.attr("placeholder", placeholder)
+    let _ = b.attr("data-list", "models_$kind")
+    let _ = b.attr("data-models", kind)
+    b.raw("></label><datalist")
+    let _ = b.attr("id", "models_$kind")
+    b.raw("></datalist><br><span class=\"muted\"")
+    let _ = b.attr("id", "models_note_$kind")
+    let _ = b.attr("data-help", help)
+    b.raw(" role=\"status\">")
+    b.text(help)
+    b.raw("</span></p>")
+}
+
 /// A key field: never filled in; typing replaces the stored key, the box clears it.
 priv fn cfg_secret(mut b: http.HtmlBuf, name: str, label: str, has: bool) {
     b.raw("<p><label>")
@@ -1156,15 +1217,15 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings, hidden: Hidden) -> h
     b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">LLM</h2><p class=\"muted\">Writes your taste profile and suggests feeds.</p>")
     cfg_select(mut b, "llm_provider", "Provider", c.llm_provider,
         [("", "None"), ("deepseek", "DeepSeek"), ("anthropic", "Anthropic"), ("openai", "OpenAI"), ("ollama", "Ollama or another OpenAI-compatible server")], "")
-    cfg_input(mut b, "llm_model", "Model", c.llm_model, "provider default (deepseek-chat, claude-haiku-5-5)", "Required for OpenAI and Ollama.")
     cfg_input(mut b, "llm_base_url", "Base URL", c.llm_base_url, "provider default", "Only for Ollama or another server, e.g. http://192.168.1.20:11434/v1")
     cfg_secret(mut b, "llm_api_key", "API key", v.has_llm_api_key)
+    cfg_model(mut b, "chat", "llm_model", "Model", c.llm_model, "provider default (deepseek-chat, claude-haiku-5-5)", "Required for OpenAI and Ollama.")
     b.raw("</div><div class=\"card\"><h2 style=\"margin-top:0\">Judge</h2><p class=\"muted\">Scores new items against your taste profile for the For you view. <a href=\"/taste\">Edit your taste profiles</a></p>")
     cfg_select(mut b, "scorer", "Judge", c.scorer,
         [("", "Automatic: a decision model if one is set up, else the LLM"), ("decisions", "Decision model"), ("chat", "The LLM above"), ("off", "Off")], "")
-    cfg_input(mut b, "decisions_model", "Decision model", c.decisions_model, "typesafe/jev-1.16", "")
     cfg_input(mut b, "decisions_url", "Decision API URL", c.decisions_url, "https://openrouter.ai/api/v1", "Change it for a self-hosted server, e.g. http://192.168.1.20:8080/v1/systemone")
     cfg_secret(mut b, "decisions_api_key", "Decision API key (OpenRouter)", v.has_decisions_api_key)
+    cfg_model(mut b, "decisions", "decisions_model", "Decision model", c.decisions_model, "typesafe/jev-1.16", "")
     cfg_input(mut b, "for_you_min", "For you: items scoring at least (%)", c.for_you_min, "60", "")
     cfg_input(mut b, "score_min_votes", "Votes needed before the LLM writes a profile", c.score_min_votes, "10", "")
     cfg_input(mut b, "score_daily_requests", "Judge requests per day, at most", c.score_daily_requests, "200", "")
@@ -1276,6 +1337,8 @@ pub fn browse_page(mut db: bsqlite.Database, writer: bool) -> http.SafeHtml need
                 } else {
                     b.raw("<button data-act=\"sub\"")
                     let _ = b.attr("data-url", f.url)
+                    // It starts in a category named after its section.
+                    let _ = b.attr("data-category", f.group)
                     b.raw(">Subscribe</button>")
                 }
                 b.raw("</div>")

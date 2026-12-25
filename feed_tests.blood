@@ -160,7 +160,7 @@ test "atom enclosure and replies" {
 
 test "multi-byte text near slice limits" {
     let pad = std.text.join(["я" for _ in 0..1500], "")
-    assert first_img("<img alt=\"$pad\" src=\"https://i.test/x.png\">") == ""
+    assert first_img("<img alt=\"$pad\" src=\"https://i.test/x.png\">") == "https://i.test/x.png"
     assert first_img("<p>$pad</p>") == ""
     assert canonical_link("ççç") == ""
     assert canonical_link("я") == ""
@@ -185,4 +185,23 @@ test "latin-1 and windows-1252 feeds" {
     c.push_byte(0xFFu8)
     c.push_str("B</title></channel></rss>")
     assert parse(c.view_of())?.title == "A\u{FFFD}B"
+}
+
+test "pictures: lazy, tracking pixels, full text, odd enclosures" {
+    assert first_img("<p>x</p><img width=\"1\" height=\"1\" src=\"https://t.test/p.gif\"><img data-x=\"a > b\" data-src='https://a.test/1.jpg?a=1&amp;b=2' src=\"data:image/gif;base64,R0\">") == "https://a.test/1.jpg?a=1&b=2"
+    assert first_img("<img src=\"https://s.w.org/images/core/emoji/15/72x72/1f600.png\">") == ""
+    assert first_img("<img src=\"//a.test/2.png\">") == "https://a.test/2.png"
+    assert page_image("<META content='/i/3.jpg' property=\"og:image\"><meta name=\"twitter:image\" content=\"https://a.test/t.jpg\">") == "/i/3.jpg"
+    assert page_image("<meta property=\"og:image:width\" content=\"1200\"><meta name=\"twitter:image\" content=\"https://a.test/t.jpg\">") == "https://a.test/t.jpg"
+    let doc = "<rss xmlns:content=\"http://purl.org/rss/1.0/modules/content/\"><channel><title>T</title><item><title>A</title><enclosure><url>https://a.test/e.png</url></enclosure><description>s</description></item><item><title>B</title><description>s</description><content:encoded><![CDATA[<p>x</p><img src=\"https://a.test/c.jpg\">]]></content:encoded></item></channel></rss>"
+    let f = parse(std.bytes.of_str(doc))?
+    assert f.items[0].image == "https://a.test/e.png" && f.items[1].image == "https://a.test/c.jpg"
+}
+
+test "wordpress footers are cut, sentences inside an article stay" {
+    assert cut_footer("<p>Text.</p>\n<p>The post <a href=\"https://a.test\">Title</a> appeared first on <a href=\"https://a.test\">A</a>.</p>") == "<p>Text.</p>\n<p>"
+    assert cut_footer("The post office appeared first on the map in 1850. ${std.text.repeat("More text. ", 80)}").starts_with("The post office")
+    assert cut_footer("no footer") == "no footer"
+    assert cut_more_link("<p>Text.</p> <p><a href=\"https://a.test\">Read more</a></p>") == "<p>Text.</p> <p>"
+    assert cut_more_link("See <a href=\"https://a.test\">this study</a>.") == "See <a href=\"https://a.test\">this study</a>."
 }

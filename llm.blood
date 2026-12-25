@@ -69,7 +69,7 @@ priv struct AnthropicReply { content: Vec<AnthropicBlock> = [] }
 @derive(std.Json)
 priv struct AnthropicBlock { r#type: str = "", text: str = "" }
 
-priv fn header(move r: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { LlmError } {
+pub fn header(move r: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { LlmError } {
     r.with_header(name, value) catch { _ => fail LlmError { detail: "invalid $name header" } }
 }
 

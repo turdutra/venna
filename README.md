@@ -21,8 +21,9 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
 ## What it does
 
 - **Feeds**: RSS 2.0, RSS 1.0 (RDF) and Atom, including Latin-1/Windows-1252 feeds. Paste a site address
-  and Venna finds its feed. OPML import and export. A Browse page of ~600 curated, working feeds by topic
-  and country (from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0).
+  and Venna finds its feed. OPML import and export. A Browse page of ~540 curated, working feeds by topic
+  and country (mostly from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0). Each comes with
+  tested settings: a clean name, a category, cleanup rules and pictures (from the article page when the feed has none).
 - **Per-feed settings**: your own name, one category, which text to show, pictures and comment links
   on or off, keyword filters and a poll interval. The Feeds page filters by category, and a feed added
   there starts in that category.
@@ -100,6 +101,7 @@ PUBLIC_URL=http://localhost:8080 API_TOKEN=dev-token-0123456789abcdef DATA_DIR=.
 | `app.blood`, `server.blood` | Settings, poller, HTTP API |
 | `ui.blood`, `pwa.blood`, `widget.blood`, `export.blood` | Web UI, phone app, Homarr data, served feeds |
 | `profile.blood`, `scoring.blood`, `llm.blood` | Taste profile, scoring, model clients |
+| `models.blood` | the model lists on the Settings page |
 | `config.blood`, `security.blood` | Settings page storage, account and sessions, signed links |
 | `mcp.blood` | MCP server |
 | `privacy.blood` | Secret parts of feed addresses, link cleaning, redaction |

@@ -101,7 +101,7 @@ CREATE INDEX IF NOT EXISTS items_starred ON items (starred, published);
 CREATE INDEX IF NOT EXISTS items_vote ON items (vote, published);
 "
 
-priv const MIGRATIONS: [str; 24] = [
+priv const MIGRATIONS: [str; 25] = [
     "ALTER TABLE items ADD COLUMN vote INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE items ADD COLUMN score INTEGER NOT NULL DEFAULT -1",
     "ALTER TABLE items ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
@@ -133,6 +133,8 @@ priv const MIGRATIONS: [str; 24] = [
     // No longer used: hiding is per device now (hidden_on).
     "ALTER TABLE feeds ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE streams ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+    // 1: the article page was already asked for a picture (recipe image_from "page").
+    "ALTER TABLE items ADD COLUMN pic_tried INTEGER NOT NULL DEFAULT 0",
 ]
 
 @derive(Eq, Show)
@@ -387,6 +389,23 @@ priv fn remove_feed_rows(mut db: bsqlite.Database, id: i64) needs { std.sys.Fs }
 }
 
 /// Save a feed's recipe (JSON; "" removes it). Returns whether the feed exists.
+/// The newest items without a picture whose page was not asked yet: (id, link).
+pub fn items_wanting_picture(mut db: bsqlite.Database, feed: i64, limit: i64) -> Vec<(i64, str)> needs { std.sys.Fs } fails { StoreError } {
+    let rs = select(mut db, "SELECT id, link FROM items WHERE feed_id = ? AND image = '' AND pic_tried = 0 AND link != '' ORDER BY published DESC LIMIT ?", [int(feed), int(limit)])?
+    [(cell_int(rs, r, 0), cell_str(rs, r, 1)) for r in 0..rs.len()]
+}
+
+/// The page's answer; "" means it has none. Either way it is not asked again.
+pub fn set_item_picture(mut db: bsqlite.Database, id: i64, image: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE items SET image = ?, pic_tried = 1 WHERE id = ?", [text(safe_url(image)), int(id)])?
+}
+
+/// Settings Venna ships for a feed of the Browse list, for a feed that has none yet.
+pub fn apply_preset(mut db: bsqlite.Database, id: i64, name: str, options: str, recipe: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = run(mut db, "UPDATE feeds SET name = ?, options = ?, recipe = ? WHERE id = ? AND last_fetch = 0 AND name = '' AND options = '' AND recipe = ''",
+        [text(name), text(options), text(recipe), int(id)])?
+}
+
 pub fn set_recipe(mut db: bsqlite.Database, id: i64, recipe: str) -> bool needs { std.sys.Fs } fails { StoreError } {
     run(mut db, "UPDATE feeds SET recipe = ? WHERE id = ?", [text(recipe), int(id)])? > 0
 }
@@ -724,6 +743,8 @@ pub fn store_items(mut db: bsqlite.Database, feed_id: i64, items: Vec<Item>, now
             let summary = if body.len() > MAX_SUMMARY_BYTES { shorten(plain_text(body), 2000) } else { body }
             let canon = canonical_link(it.link)
             let tkey = title_key(it.title)
+            // The same article under a second id in this feed (BBC lists some four times).
+            if !canon.is_empty() && select(mut db, "SELECT id FROM items WHERE canon = ? AND feed_id = ? AND title = ? LIMIT 1", [text(canon), int(feed_id), text(shorten(it.title, MAX_TITLE_BYTES))])?.len() > 0 { continue }
             let (group, read) = find_copy(mut db, feed_id, canon, tkey, published)?
             let image = if o.images { safe_url(it.image) } else { "" }
             let comments = if o.comments { safe_url(it.comments) } else { "" }

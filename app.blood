@@ -71,7 +71,7 @@ pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> Poll
         ParseError { detail } => .Err(detail),
     }
     let now = now_s()
-    Shared.with_mutex(db) { mut d =>
+    let result = Shared.with_mutex(db) { mut d =>
         let outcome = try {
             // Unsubscribed while downloading: storing now would leave items without a feed (and its guard).
             if get_feed(mut d, id)? is .None { return PollResult { feed_id: id, new_items: 0, error: "unsubscribed" } }
@@ -94,6 +94,28 @@ pub fn poll_feed(db: Shared<Mutex<bsqlite.Database>>, id: i64, url: str) -> Poll
             }
         } catch { StoreError { detail } => PollResult { feed_id: id, new_items: 0, error: "database: $detail" } }
         outcome
+    }
+    if recipe.image_from == "page" { fetch_pictures(db, id) }
+    result
+}
+
+/// Pages asked for a picture in one poll of a feed, and the time that may take: the rest waits for the next one.
+priv const PICTURE_PAGES: i64 = 12
+priv const PICTURE_SECONDS: i64 = 12
+
+/// For feeds that carry no pictures: the one each new article's page names for sharing.
+priv fn fetch_pictures(db: Shared<Mutex<bsqlite.Database>>, feed: i64) needs { DiscoverNeeds } {
+    let start = now_s()
+    let wanted = Shared.with_mutex(db) { mut d => items_wanting_picture(mut d, feed, PICTURE_PAGES) ?? [] }
+    for (item, link) in wanted {
+        if now_s() - start >= PICTURE_SECONDS { break }
+        // The link comes from the feed, not from you: public addresses only.
+        let got = (try fetch_public(link)).ok()
+        let image = if got is .Some(page) {
+            let found = page_image(std.text.from_utf8_lossy(page.body))
+            if found.is_empty() { "" } else { resolve_url(link, found) }
+        } else { "" }
+        let _ = Shared.with_mutex(db) { mut d => try set_item_picture(mut d, item, image) }
     }
 }
 
@@ -241,6 +263,7 @@ priv const PREVIEW_PAGE: u32 = 59
 priv const ADD_PAGE: u32 = 60
 priv const SAVE_PAGE_RULE: u32 = 61
 priv const SAVE_HIDDEN: u32 = 62
+priv const LIST_MODELS: u32 = 63
 priv const UI_FEED: u32 = 29
 priv const GET_SETTINGS: u32 = 48
 priv const PUT_SETTINGS: u32 = 49
@@ -304,6 +327,7 @@ pub fn routes() -> Vec<Route> {
         Route { method: .Post, path: "/api/scoring/run", id: SCORE_NOW },
         Route { method: .Get, path: "/api/settings", id: GET_SETTINGS },
         Route { method: .Put, path: "/api/settings", id: PUT_SETTINGS },
+        Route { method: .Post, path: "/api/settings/models/{kind}", id: LIST_MODELS },
         Route { method: .Get, path: "/streams/{file}", id: SERVE_STREAM },
         Route { method: .Get, path: "/open/{id}", id: OPEN },
     ]
@@ -543,6 +567,8 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         // that reads untrusted text.
         let browser = logged_in(req, s, now)
         let id = Shared.with_mutex(db) { mut d => if browser { add_feed(mut d, url, now)? } else { add_feed_public(mut d, url, now)? } }
+        // A feed from the Browse list comes with its settings.
+        if preset_for(url) is .Some(p) { Shared.with_mutex(db) { mut d => apply_preset(mut d, id, p.name, p.options, p.recipe)? } }
         // Changing a feed's settings needs the browser login, so its category does too.
         if browser { Shared.with_mutex(db) { mut d => start_in_category(mut d, id, nf.category)? } }
         let first = poll_feed(db, id, url)
@@ -681,6 +707,22 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
     }
     if route == GET_SETTINGS {
         return http.Response.json(200, config_view(Shared.with_mutex(db) { mut d => load_config(mut d)? }))
+    }
+    // What the form holds now, not yet saved. merge_config decides whether a saved key may be used:
+    // never for another provider or address than the one it was saved for.
+    if route == LIST_MODELS {
+        let kind = param(req, 0)
+        let u: ConfigUpdate = body(req)?
+        let old = Shared.with_mutex(db) { mut d => load_config(mut d)? }
+        let c = match merge_config(old, u) {
+            .Ok(c) => c,
+            .Err(why) => fail Problem { status: 400, message: why },
+        }
+        let sc = scoring_config(c)
+        let list = try { if kind == "decisions" { decision_models(sc)? } else { chat_models(sc.chat)? } } catch {
+            LlmError { detail } => fail Problem { status: 502, message: detail },
+        }
+        return http.Response.json(200, list)
     }
     if route == PUT_SETTINGS {
         let u: ConfigUpdate = body(req)?
@@ -875,7 +917,7 @@ priv fn needs_session(route: u32) -> bool {
         || route == UPDATE_FEED || route == OPML_EXPORT
         || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SAVE_RECIPE
         || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE || route == SAVE_PAGE_RULE
-        || route == SAVE_HIDDEN
+        || route == SAVE_HIDDEN || route == LIST_MODELS
 }
 
 priv fn see_other(to: str) -> http.Response {
@@ -983,7 +1025,7 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
 priv fn is_slow(route: u32) -> bool {
     route == DISCOVER || route == SUGGEST || route == POLL || route == REFRESH_FEED || route == ADD_FEED
         || route == HN_COMMENTS || route == GEN_PROFILE || route == SCORE_NOW
-        || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE
+        || route == SUGGEST_RECIPE || route == PREVIEW_RECIPE || route == SUGGEST_PAGE || route == PREVIEW_PAGE || route == ADD_PAGE || route == LIST_MODELS
 }
 
 /// Password checks (Argon2id, about 19 MB and 25 ms each) have slots of their own, so slow downloads

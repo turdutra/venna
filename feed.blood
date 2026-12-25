@@ -48,20 +48,186 @@ fn qualified_prefix(p: str) -> bool { p == "media" || p == "slash" || p == "wfw"
 
 pub fn is_web_url(s: str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
 
-/// The first `<img src="...">` in an HTML fragment, or "".
+/// A web address whose path ends like a picture.
+pub fn image_file(url: str) -> bool {
+    if !is_web_url(url) { return false }
+    let path = std.text.ascii_lower_str(url.split("?")[0])
+    path.ends_with(".jpg") || path.ends_with(".jpeg") || path.ends_with(".png") || path.ends_with(".webp") || path.ends_with(".avif")
+}
+
+/// Position of `needle` in `s` at or after `from`.
+pub fn find_from(s: str, needle: str, from: u64) -> Option<u64> {
+    if from >= s.len() { return .None }
+    let at = s.floor_char_boundary(from)
+    let n = (try std.text.from_utf8_lossy(s[at..s.len()]).find(needle)).ok() ?? return .None
+    .Some(at + n)
+}
+
+/// The tag starting at `at`, up to its `>`; a `>` inside a quoted attribute does not end it.
+pub fn tag_at(html: str, at: u64) -> str {
+    let q: u8 = 0
+    for i in at..html.len() {
+        let b = html.byte(i)
+        if q != 0 { if b == q { q = 0 } }
+        else if b == '"' || b == '\'' { q = b }
+        else if b == '>' { return std.text.from_utf8_lossy(html[at..i + 1]) }
+    }
+    std.text.from_utf8_lossy(html[at..html.len()])
+}
+
+/// A quoted attribute of an HTML tag, entities decoded, or "". `name` in lower case.
+pub fn tag_attr(tag: str, name: str) -> str {
+    let low = std.text.ascii_lower_str(tag)
+    for q in ["\"", "'"] {
+        let key = "$name=$q"
+        let from = 0u64
+        loop {
+            let at = find_from(low, key, from) ?? break
+            from = at + key.len()
+            // Not the end of a longer name: data-src is not src.
+            let before = if at == 0 { ' ' } else { low.byte(at - 1) }
+            if before != ' ' && before != '\n' && before != '\t' && before != '\r' && before != '"' && before != '\'' { continue }
+            let end = find_from(tag, q, from) ?? return ""
+            return xml.decode(std.bytes.of_str(std.text.from_utf8_lossy(tag[from..end]))).trim()
+        }
+    }
+    ""
+}
+
+/// Counting pixels, smileys, avatars, site logos and share buttons are not the item's picture.
+pub fn junk_image(url: str) -> bool {
+    let u = std.text.ascii_lower_str(url)
+    // Drawings (.svg) in feeds are logos and buttons.
+    if u.split("?")[0].ends_with(".svg") { return true }
+    for w in ["/emoji/", "feedburner.com/~", "feeds.feedburner.com", "stats.wordpress.com", "pixel.wp.com", "doubleclick", "/pixel", "pixel.gif", "pixel.png", "blank.gif", "spacer.gif", "1x1", "feedsportal", "/tracking", "tracker.", "gravatar.com", "medium.com/_/stat", "share-button", "/b.gif", "_icon_", "ebc.png?", "ebc.gif?", "amazon-adsystem"] {
+        if u.contains(w) { return true }
+    }
+    false
+}
+
+/// `html` without a "Read more" link at its very end: the title already opens the article.
+pub fn cut_more_link(html: str) -> str {
+    let last = html.len()
+    let from = 0u64
+    loop {
+        let at = find_from(html, "<a ", from) ?? break
+        last = at
+        from = at + 3
+    }
+    if last == html.len() || html.len() - last > 1500 { return html.clone() }
+    let label = std.text.ascii_lower_str(plain_text(std.text.from_utf8_lossy(html[last..html.len()])))
+    if label.len() > 160 { return html.clone() }
+    for w in ["read more", "continue reading", "keep reading", "read the full", "read the rest", "leia mais", "leer más", "lire la suite", "weiterlesen"] {
+        if label.starts_with(w) { return std.text.from_utf8_lossy(html[0..last]).trim() }
+    }
+    html.clone()
+}
+
+/// Without characters nobody sees: word joiners, zero-width spaces, soft hyphens, byte-order marks.
+pub fn drop_invisible(s: str) -> str {
+    let out = s.clone()
+    for c in ["\u{2060}", "\u{200B}", "\u{FEFF}", "\u{AD}"] { if out.contains(c) { out = out.replace(c, "") } }
+    out
+}
+
+/// What many feeds get wrong, put right once an item is complete. `sound`: its audio file, or "".
+priv fn tidy(mut it: Item, sound: str) {
+    it.title = drop_invisible(it.title)
+    it.summary = cut_more_link(cut_footer(drop_invisible(it.summary)))
+    it.content = cut_footer(drop_invisible(it.content))
+    let word = std.text.ascii_lower_str(it.summary.trim())
+    if word == "null" || word == "undefined" { it.summary = it.content.clone() }
+    // No title (uol.com.br, scripting.com): the text is one, or starts with one.
+    if plain_text(it.title).is_empty() {
+        let text = plain_text(it.summary)
+        it.title = shorten(text, 160)
+        if text.len() <= 160 { it.summary = "" }
+    }
+    if it.link.trim().is_empty() {
+        if is_web_url(it.guid) { it.link = it.guid.clone() } else if is_web_url(sound) { it.link = sound.clone() }
+    }
+}
+
+/// The same picture on every item (four or more) is the site's logo or a podcast's cover: it says nothing.
+priv fn drop_logo(mut items: Vec<Item>) {
+    let first = ""
+    let n = 0u64
+    for it in items {
+        if it.image.is_empty() { continue }
+        if first.is_empty() { first = it.image.clone() } else if it.image != first { return }
+        n = n + 1
+    }
+    if n < 4 { return }
+    for it in mut items { it.image = "" }
+}
+
+/// The first real picture in an HTML fragment, or "". Lazy-loading pages keep it in data-src.
 pub fn first_img(html: str) -> str {
-    let at = (try html.find("<img")).ok() ?? return ""
-    // Cut at a character boundary: feeds are full of multi-byte text.
-    let rest = std.text.from_utf8_lossy(html[at..html.floor_char_boundary(std.num.min(html.len(), at + 2000))])
-    let s = (try rest.find("src=")).ok() ?? return ""
-    if s + 5 > rest.len() { return "" }
-    let q = rest.byte(s + 4)
-    if q != '"' && q != '\'' { return "" }
-    let tail = std.text.from_utf8_lossy(rest[s + 5..rest.len()])
-    let end = (try tail.find(if q == '"' { "\"" } else { "'" })).ok() ?? return ""
-    let url = xml.decode(std.bytes.of_str(std.text.from_utf8_lossy(tail[0..end])))
-    if url.starts_with("//") { return "https:$url" }
-    if is_web_url(url) { url } else { "" }
+    let from = 0u64
+    let low = std.text.ascii_lower_str(html)
+    for _ in 0..12 {
+        let at = find_from(low, "<img", from) ?? return ""
+        let tag = tag_at(html, at)
+        from = at + tag.len()
+        let w = tag_attr(tag, "width")
+        let h = tag_attr(tag, "height")
+        if w == "1" || h == "1" || w == "0" || h == "0" { continue }
+        for name in ["src", "data-src", "data-lazy-src", "data-original"] {
+            let url = tag_attr(tag, name)
+            if url.starts_with("//") { url = "https:$url" }
+            if is_web_url(url) && !junk_image(url) { return url }
+        }
+    }
+    ""
+}
+
+/// The picture a web page names for sharing (og:image, else twitter:image), or "". May be relative.
+pub fn page_image(html: str) -> str {
+    let from = 0u64
+    let second = ""
+    let low = std.text.ascii_lower_str(html)
+    for _ in 0..200 {
+        let at = find_from(low, "<meta", from) ?? break
+        let tag = tag_at(html, at)
+        from = at + tag.len()
+        let key = std.text.ascii_lower_str("${tag_attr(tag, "property")} ${tag_attr(tag, "name")}").trim()
+        if key == "og:image" || key == "og:image:url" || key == "og:image:secure_url" {
+            let url = tag_attr(tag, "content")
+            if !url.is_empty() { return url }
+        }
+        if second.is_empty() && (key == "twitter:image" || key == "twitter:image:src") { second = tag_attr(tag, "content") }
+    }
+    second
+}
+
+/// WordPress ends feed texts with "The post <title> appeared first on <site>." in the site's language.
+priv const FOOTERS: [(str, str); 10] = [("The post ", " appeared first on "), ("The post ", " first appeared on "), ("O post ", " apareceu primeiro em "), ("La entrada ", " se publicó primero en "),
+    ("La entrada ", " aparece primero en "), ("Der Beitrag ", " erschien zuerst auf "), ("L\u{2019}article ", " est apparu en premier sur "), ("L&#8217;article ", " est apparu en premier sur "),
+    ("L'articolo ", " proviene da "), ("L\u{2019}articolo ", " proviene da ")]
+
+/// `html` without that footer; anything else is left as it is.
+pub fn cut_footer(html: str) -> str {
+    for (open, middle) in FOOTERS {
+        let mid = 0u64
+        let from = 0u64
+        loop {
+            let at = find_from(html, middle, from) ?? break
+            mid = at
+            from = at + middle.len()
+        }
+        // Only at the very end: a sentence like it inside an article stays.
+        if mid == 0 || html.len() - mid > 900 { continue }
+        let start = html.len()
+        from = if mid > 1500 { mid - 1500 } else { 0 }
+        loop {
+            let at = find_from(html, open, from) ?? break
+            if at >= mid { break }
+            start = at
+            from = at + open.len()
+        }
+        if start < mid { return std.text.from_utf8_lossy(html[0..start]).trim() }
+    }
+    html.clone()
 }
 
 priv fn attr_value(t: xml.Token, buf: [u8], name: str) -> str {
@@ -81,6 +247,7 @@ fn atom_href(t: xml.Token, buf: [u8]) -> Option<str> {
 fn assign(mut feed: Feed, mut item: Item, in_item: bool, parent: str, name: str, move value: str) {
     if in_item && is_item(parent) {
         if name == "title" { item.title = value }
+        else if name == "mediaurl" || name == "image" { if item.image.is_empty() && is_web_url(value) { item.image = value } }
         else if name == "guid" || name == "id" { item.guid = value }
         else if name == "comments" { if is_web_url(value) { item.comments = value } }
         else if name == "link" { if item.link.is_empty() { item.link = value } }
@@ -91,6 +258,9 @@ fn assign(mut feed: Feed, mut item: Item, in_item: bool, parent: str, name: str,
             // Prefer the short summary; take full content only when nothing else is there.
             if item.summary.is_empty() || name == "description" || name == "summary" { item.summary = value }
         }
+    } else if in_item && name == "url" && (parent == "image" || parent == "enclosure") {
+        // Not standard, but some papers write <enclosure><url>...</url></enclosure>.
+        if item.image.is_empty() && image_file(value) { item.image = value }
     } else if !in_item && is_container(parent) {
         if name == "title" { if feed.title.is_empty() { feed.title = value } }
         else if name == "link" { if feed.link.is_empty() { feed.link = value } }
@@ -156,6 +326,8 @@ priv fn parse_utf8(doc: [u8]) -> Feed fails { ParseError } {
     let item = Item {}
     let in_item = false
     let image_w: i64 = 0
+    // The item's audio or video file: a podcast episode without a page of its own links to it.
+    let sound = ""
     let stack: Vec<str> = []
     let text = std.bytes.Bytes.new()
     // Stack depth of the body field being captured whole; 0 when none.
@@ -191,18 +363,19 @@ priv fn parse_utf8(doc: [u8]) -> Feed fails { ParseError } {
                         image_w = 0
                     }
                     if in_item {
+                        if name == "enclosure" && sound.is_empty() && (attr_value(token, buf, "type").starts_with("audio") || attr_value(token, buf, "type").starts_with("video")) { sound = attr_value(token, buf, "url") }
                         if name == "media:content" || name == "media:thumbnail" {
                             let url = attr_value(token, buf, "url")
                             let kind = "${attr_value(token, buf, "medium")}${attr_value(token, buf, "type")}"
                             let w = std.num.parse_i64(attr_value(token, buf, "width")) ?? 0
-                            if is_web_url(url) && (kind.is_empty() || kind.starts_with("image")) {
+                            if is_web_url(url) && !junk_image(url) && (kind.is_empty() || kind.starts_with("image")) {
                                 // Prefer media:content over thumbnails, and the widest picture.
                                 if item.image.is_empty() || (name == "media:content" && w > image_w) {
                                     item.image = url
                                     image_w = w
                                 }
                             }
-                        } else if name == "enclosure" && attr_value(token, buf, "type").starts_with("image/") {
+                        } else if name == "enclosure" && (attr_value(token, buf, "type").starts_with("image") || image_file(attr_value(token, buf, "url"))) {
                             let url = attr_value(token, buf, "url")
                             if item.image.is_empty() && is_web_url(url) { item.image = url }
                         } else if name == "link" {
@@ -235,6 +408,9 @@ priv fn parse_utf8(doc: [u8]) -> Feed fails { ParseError } {
                     if is_item(name) {
                         in_item = false
                         if item.image.is_empty() { item.image = first_img(item.summary) }
+                        if item.image.is_empty() { item.image = first_img(item.content) }
+                        tidy(mut item, sound)
+                        sound = ""
                         feed.items.push(std.mem.replace(mut item, Item {}))
                     } else {
                         assign(mut feed, mut item, in_item, parent, name, move value)
@@ -252,6 +428,7 @@ priv fn parse_utf8(doc: [u8]) -> Feed fails { ParseError } {
     }
     if !stack.is_empty() { fail ParseError { detail: "document ends inside <${stack[stack.len() - 1]}>" } }
     if feed.kind is .Unknown { fail ParseError { detail: "not an RSS, RDF or Atom document" } }
+    drop_logo(mut feed.items)
     feed
 }
 

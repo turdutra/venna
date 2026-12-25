@@ -171,6 +171,18 @@ priv fn discover_with(input: str, public_only: bool, deadline: i64) -> Vec<Candi
 @derive(Eq, Show, std.Json)
 pub struct CuratedFeed { pub kind: str, pub group: str, pub title: str, pub url: str }
 
+/// Ready-made settings for a feed of the Browse list: FeedOptions and Recipe as JSON, "" for the defaults.
+@derive(Eq, Show)
+pub struct Preset { pub name: str, pub options: str, pub recipe: str }
+
+pub fn preset_for(url: str) -> Option<Preset> {
+    for line in PRESETS_TSV.split("\n") {
+        let f = line.split("\t")
+        if f.len() == 4 && f[0] == url { return .Some(Preset { name: f[1].clone(), options: f[2].clone(), recipe: f[3].clone() }) }
+    }
+    .None
+}
+
 pub fn curated_feeds() -> Vec<CuratedFeed> {
     let out: Vec<CuratedFeed> = []
     for line in CURATED_TSV.split("\n") {

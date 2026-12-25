@@ -21,9 +21,16 @@ test "curated list loads" {
     let all = curated_feeds()
     assert all.len() > 500
     let br = [f.title.clone() for f in all if f.group == "Brazil"]
-    assert br.contains("UOL") && br.contains("G1 Política") && br.contains("CartaCapital")
+    assert br.contains("UOL") && br.contains("G1: Política") && br.contains("CartaCapital")
     let politics = [f.url.clone() for f in all if f.group == "Politics: Brazil"]
     assert politics.len() >= 10 && politics.contains("https://g1.globo.com/rss/g1/politica/")
+    // Every feed comes with settings that load; names are the ones Browse shows.
+    for f in all {
+        let p = preset_for(f.url) ?? Preset { name: "", options: "", recipe: "" }
+        assert p.name == f.title && !p.name.is_empty()
+        assert p.recipe.is_empty() || !recipe_is_empty(parse_recipe(p.recipe))
+        assert recipe_problem(parse_recipe(p.recipe)).is_empty()
+    }
 }
 
 test "opml round trip" {

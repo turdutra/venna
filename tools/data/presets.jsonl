@@ -1,0 +1,626 @@
+{"url": "https://medium.com/feed/androiddevelopers", "name": "Android Developers: Medium", "options": {}, "recipe": {}, "drop": "newest item 371 days old"}
+{"url": "http://feeds.feedburner.com/blogspot/androiddevelopersbackstage", "name": "Android Developers Backstage (podcast)", "options": {}, "recipe": {"title_suffixes": [" - Android Developers Backstage"]}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=androiddevelopers", "name": "Android Developers (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/blogspot/hsDu", "name": "Android Developers Blog", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://medium.com/feed/mindorks/tagged/android", "name": "MindOrks: Android", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 800 days old"}
+{"url": "https://medium.com/feed/airbnb-engineering/tagged/android", "name": "Airbnb Tech Blog: Android", "options": {}, "recipe": {}, "drop": "newest item 988 days old"}
+{"url": "https://chrynan.codes/rss/", "name": "Chris Keenan Codes", "options": {}, "recipe": {}, "drop": "newest item 646 days old"}
+{"url": "https://blog.jetbrains.com/blog/feed", "name": "JetBrains Blog: Company", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://blog.danlew.net/rss/", "name": "Dan Lew Codes", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.simplecast.com/LpAGSLnY", "name": "Fragmented (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://handstandsam.com/feed/", "name": "Handstand Sam", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://jakewharton.com/atom.xml", "name": "Jake Wharton", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?playlist_id=PLQ176FUIyIUa6SChjajjVc-LMzxWiz6dy", "name": "Kotlin (YouTube)", "options": {}, "recipe": {}, "drop": "newest item 813 days old"}
+{"url": "https://okkotlin.com/rss.xml", "name": "OkKotlin", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 2554 days old"}
+{"url": "https://proandroiddev.com/feed", "name": "ProAndroidDev", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.zacsweers.dev/rss/", "name": "Zac Sweers", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://zarah.dev/feed.xml", "name": "Zarah Dominguez", "options": {}, "recipe": {}, "drop": "newest item 389 days old"}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCKubKoe1CBw_-n_GXetEQbg", "name": "droidcon SF (YouTube)", "options": {}, "recipe": {}, "drop": "newest item 2937 days old"}
+{"url": "https://zsmb.co/index.xml", "name": "zsmb.co", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 514 days old"}
+{"url": "https://www.cyanogenmods.org/feed", "name": "Cyanogen Mods", "options": {"comments": false}, "recipe": {"summary_cut_at": ["Read more"], "image_from": "page"}, "drop": ""}
+{"url": "https://feeds.twit.tv/aaa.xml", "name": "All About Android (podcast)", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://blog.google/products/android/rss", "name": "Google: Android", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.androidauthority.com/feed", "name": "Android Authority", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=AndroidAuthority", "name": "Android Authority (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://androidauthority.libsyn.com/rss", "name": "Android Authority (podcast)", "options": {}, "recipe": {}, "drop": "newest item 2520 days old"}
+{"url": "http://feeds.feedburner.com/AndroidCentralPodcast", "name": "Android Central (podcast)", "options": {}, "recipe": {}, "drop": "newest item 1002 days old"}
+{"url": "https://www.cultofandroid.com/feed", "name": "Cult of Android", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 1697 days old"}
+{"url": "https://www.gsmarena.com/rss-news-reviews.php3", "name": "GSMArena: News and Reviews", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.androidcentral.com/androidcentral", "name": "Android Central", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds2.feedburner.com/AndroidPhoneFans", "name": "Phandroid", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/AndroidNewsGoogleAndroidForums", "name": "TalkAndroid", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.activewild.com/feed/", "name": "Active Wild", "options": {}, "recipe": {"summary_cut_at": ["<p class=\"read-more-container\">"]}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCRZPkuHwaoKwTP3CYPdVldg", "name": "Love Nature (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCbq-4OJxnziD3awH-aTezeA", "name": "Real Wild (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.thewildlifeindia.com/feeds/posts/default", "name": "The Wildlife India", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=Apple", "name": "Apple (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://9to5mac.com/feed", "name": "9to5Mac", "options": {"comments": false}, "recipe": {"summary_cut_at": ["<a data-layer-pagetype"]}, "drop": ""}
+{"url": "https://www.apple.com/newsroom/rss-feed.rss", "name": "Apple Newsroom", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://appleinsider.com/rss/news/", "name": "AppleInsider", "options": {}, "recipe": {"summary_cut_at": ["Continue Reading on AppleInsider"]}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=macrumors", "name": "MacRumors (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://daringfireball.net/feeds/main", "name": "Daring Fireball", "options": {}, "recipe": {"drop_title_starts": ["[Sponsor]"], "image_from": "page"}, "drop": ""}
+{"url": "http://feeds.macrumors.com/MacRumors-Mac", "name": "MacRumors: Mac Blog", "options": {}, "recipe": {}, "drop": "newest item 1921 days old"}
+{"url": "https://www.macstories.net/feed", "name": "MacStories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.macworld.com/index.rss", "name": "Macworld", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://marco.org/rss", "name": "Marco.org", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/osxdaily", "name": "OS X Daily", "options": {"comments": false}, "recipe": {"summary_cut_at": ["<a class=\"read-more\""], "drop_title_starts": ["Deals:"], "image_from": "page"}, "drop": ""}
+{"url": "https://www.loopinsight.com/feed", "name": "The Loop", "options": {}, "recipe": {"title_prefixes": ["★ "], "summary_cut_at": ["&#8230; <a href"]}, "drop": ""}
+{"url": "http://feeds.feedburner.com/TheiPhoneBlog", "name": "iMore", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/archidose", "name": "A Weekly Dose of Architecture Books", "options": {"comments": false}, "recipe": {}, "drop": "newest item 801 days old"}
+{"url": "http://feeds.feedburner.com/Archdaily", "name": "ArchDaily", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.architecturaldigest.com/feed/rss", "name": "Architectural Digest", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=ArchitecturalDigest", "name": "Architectural Digest (YouTube)", "options": {}, "recipe": {"title_suffixes": [" | Architectural Digest"]}, "drop": ""}
+{"url": "https://www.dezeen.com/architecture/feed/", "name": "Dezeen: Architecture", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://design-milk.com/category/architecture/feed/", "name": "Design Milk: Architecture", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=livingbigtinyhouse", "name": "Living Big in a Tiny House (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://archpaper.com/feed", "name": "The Architect’s Newspaper", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.designboom.com/architecture/feed/", "name": "designboom: Architecture", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.elle.com/rss/beauty.xml/", "name": "ELLE: Beauty", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://fashionista.com/.rss/excerpt/beauty", "name": "Fashionista: Beauty", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/frmheadtotoe", "name": "From Head To Toe", "options": {"comments": false}, "recipe": {}, "drop": "newest item 2321 days old"}
+{"url": "https://feeds.feedburner.com/intothegloss/oqoU", "name": "Into The Gloss", "options": {}, "recipe": {}, "drop": "newest item 660 days old"}
+{"url": "https://www.popsugar.com/beauty/feed", "name": "POPSUGAR: Beauty", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.refinery29.com/beauty/rss.xml", "name": "Refinery29: Beauty", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://thebeautylookbook.com/feed", "name": "The Beauty Look Book", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://ayearofreadingtheworld.com/feed/", "name": "A Year of Reading the World", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://aestasbookblog.com/feed/", "name": "Aestas Book Blog", "options": {}, "recipe": {}, "drop": "newest item 1660 days old"}
+{"url": "https://bookriot.com/feed/", "name": "Book Riot", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://rss.acast.com/harrypottersacredtext", "name": "Harry Potter and the Sacred Text (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Hosted on Acast"]}, "drop": ""}
+{"url": "https://www.kirkusreviews.com/feeds/rss/", "name": "Kirkus Reviews", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://wokeread.home.blog/feed/", "name": "Wokeread", "options": {"comments": false}, "recipe": {}, "drop": "newest item 2245 days old"}
+{"url": "https://www.investing.com/rss/news.rss", "name": "Investing.com: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=Bloomberg", "name": "Bloomberg Originals (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://seekingalpha.com/market_currents.xml", "name": "Seeking Alpha: Market Currents", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=businessinsider", "name": "Business Insider (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.simplecast.com/wgl4xEgL", "name": "EconTalk (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://economictimes.indiatimes.com/rssfeedsdefault.cms", "name": "The Economic Times", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.forbes.com/business/feed/", "name": "Forbes: Business", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://fortune.com/feed", "name": "Fortune", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.harvardbusiness.org/harvardbusiness/ideacast", "name": "HBR IdeaCast (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.npr.org/510289/podcast.xml", "name": "Planet Money (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/Mixergy-main-podcast", "name": "Mixergy: Startup Stories (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://tim.blog/feed/", "name": "Tim Ferriss Blog", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://ducttape.libsyn.com/rss", "name": "Duct Tape Marketing (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://thegrowthshow.hubspot.libsynpro.com/", "name": "The Growth Show (podcast)", "options": {}, "recipe": {}, "drop": "newest item 742 days old"}
+{"url": "https://www.cnbc.com/id/100003114/device/rss/rss.html", "name": "CNBC: Top News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.autocar.co.uk/rss", "name": "Autocar", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/BmwBlog", "name": "BMWBLOG", "options": {"comments": false}, "recipe": {"summary_cut_at": ["First published by"]}, "drop": ""}
+{"url": "https://www.bikeexif.com/feed", "name": "BikeEXIF", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.carbodydesign.com/feed/", "name": "Car Body Design", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.carscoops.com/feed/", "name": "Carscoops", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://jalopnik.com/rss", "name": "Jalopnik", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.caranddriver.com/rss/all.xml/", "name": "Car and Driver", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/speedhunters", "name": "Speedhunters", "options": {"comments": false}, "recipe": {}, "drop": "newest item 626 days old"}
+{"url": "https://bringatrailer.com/feed/", "name": "Bring a Trailer", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.thetruthaboutcars.com/feed/", "name": "The Truth About Cars", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://betterchess.net/feed/", "name": "Better Chess", "options": {"comments": false}, "recipe": {"summary_cut_at": ["Continue reading"], "image_from": "page"}, "drop": ""}
+{"url": "https://en.chessbase.com/feed", "name": "ChessBase: News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC6HDXr-sNPnWLF_Q-y3KduA", "name": "Chess Talk (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=wwwChesscom", "name": "Chess.com (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.chess.com/rss/news", "name": "Chess.com: News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCIsEhwBMPkRHsEgqYAPQHsA", "name": "ChessBase India (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.chessable.com/blog/feed/", "name": "Chessable Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://lichess.org/blog.atom", "name": "Lichess: Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://theweekinchess.com/twic-rss-feed", "name": "The Week in Chess", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCL5YbN5WLFD8dLIegT5QAbA", "name": "agadmator's Chess Channel (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=chess24media", "name": "chess24 (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=thechesswebsite", "name": "thechesswebsite (YouTube)", "options": {}, "recipe": {}, "drop": "newest item 424 days old"}
+{"url": "http://feeds.bbci.co.uk/sport/cricket/rss.xml", "name": "BBC Sport: Cricket", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/cantbowlcantthrow", "name": "Can't Bowl Can't Throw Cricket Show (podcast)", "options": {}, "recipe": {}, "drop": "newest item 1404 days old"}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCSRQXk5yErn4e14vN76upOw", "name": "Cricbuzz (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://timesofindia.indiatimes.com/rssfeeds/54829575.cms", "name": "Times of India: Cricket", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.wisden.com/feed", "name": "Wisden: Cricket News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.espncricinfo.com/rss/content/story/feeds/0.xml", "name": "ESPNcricinfo: Cricket News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://indianexpress.com/section/sports/cricket/feed/", "name": "The Indian Express: Cricket", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/ndtvsports-cricket", "name": "NDTV Sports: Cricket", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=ecbcricket", "name": "England & Wales Cricket Board (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCiWrjBhlICf_L_RK5y6Vrxw", "name": "Pakistan Cricket (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=TheOfficialSLC", "name": "Sri Lanka Cricket (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://podcasts.files.bbci.co.uk/p02gsrmh.rss", "name": "BBC: Stumped (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://podcasts.files.bbci.co.uk/p02pcb4w.rss", "name": "BBC: Tailenders (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=cricketaustraliatv", "name": "cricket.com.au (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.simplecast.com/j5Cx9jps", "name": "Ledger Cast (podcast)", "options": {}, "recipe": {}, "drop": "newest item 1043 days old"}
+{"url": "https://bitcoinaudible.com/feed/", "name": "Bitcoin Audible (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://news.bitcoin.com/feed/", "name": "Bitcoin.com News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://medium.com/feed/buyucoin-talks", "name": "BuyUcoin Talks", "options": {}, "recipe": {}, "drop": "newest item 1073 days old"}
+{"url": "https://cointelegraph.com/rss", "name": "Cointelegraph", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.financemagnates.com/cryptocurrency/feed/", "name": "Finance Magnates: Cryptocurrency", "options": {"comments": false}, "recipe": {"summary_cut_at": ["This article was written by"], "image_from": "page"}, "drop": ""}
+{"url": "https://www.cryptoninjas.net/feed/", "name": "CryptoNinjas", "options": {}, "recipe": {"drop_title_contains": ["Referral Code", "Signals Telegram"]}, "drop": ""}
+{"url": "https://cryptopotato.com/feed/", "name": "CryptoPotato", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://dailycoin.com/feed/", "name": "DailyCoin", "options": {}, "recipe": {"summary_cut_at": ["Continue reading at DailyCoin"]}, "drop": ""}
+{"url": "https://blog.ethereum.org/feed.xml", "name": "Ethereum Foundation Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://incrypted.net/feed/", "name": "INCRYPTED", "options": {}, "recipe": {"summary_cut_at": ["Сообщение"], "image_from": "page"}, "drop": ""}
+{"url": "https://feed.podbean.com/nuggetsnews/feed.xml", "name": "Nugget's News (podcast)", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": "conspiracy talk show, not cryptocurrency content"}
+{"url": "https://blog.kraken.com/feed/", "name": "Kraken: Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://cryptonews.com/news/feed", "name": "Cryptonews", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.newsbtc.com/feed/", "name": "NewsBTC", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://badcryptopodcast.com/feed/", "name": "The Bad Crypto Podcast", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.bitcoin.kn/feed/podcast/", "name": "The Bitcoin Knowledge Podcast", "options": {}, "recipe": {}, "drop": "newest item 474 days old"}
+{"url": "https://themarketscompass.substack.com/feed", "name": "The Market's Compass", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.soundcloud.com/users/soundcloud:users:844321453/sounds.rss", "name": "Today in Web 3 (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 1799 days old"}
+{"url": "https://techcrunch.com/tag/cryptocurrency/feed", "name": "TechCrunch: Cryptocurrency", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.megaphone.fm/darknetdiaries", "name": "Darknet Diaries (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/darknethackers", "name": "Darknet.org.uk", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://googleonlinesecurity.blogspot.com/atom.xml", "name": "Google Online Security Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.megaphone.fm/hacking-humans", "name": "Hacking Humans (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://audioboom.com/channels/4991893.rss", "name": "ISF Podcast", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://krebsonsecurity.com/feed/", "name": "Krebs on Security", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.zdnet.com/topic/security/rss.xml", "name": "ZDNET: Security", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://malicious.life/feed/podcast/", "name": "Malicious Life (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 745 days old"}
+{"url": "https://risky.biz/feeds/risky-business", "name": "Risky Business (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.schneier.com/blog/index.rdf", "name": "Schneier on Security", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://securityaffairs.co/wordpress/feed", "name": "Security Affairs", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://thehackernews.com/feeds/posts/default", "name": "The Hacker News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://threatpost.com/feed", "name": "Threatpost", "options": {}, "recipe": {}, "drop": "newest item 1577 days old"}
+{"url": "https://techcrunch.com/tag/cybersecurity/feed/", "name": "TechCrunch: Cybersecurity", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://www.theregister.co.uk/security/headlines.atom", "name": "The Register: Security", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://hackaday.com/blog/feed/", "name": "Hackaday", "options": {"comments": false}, "recipe": {"summary_cut_at": ["&#8230;read more"]}, "drop": ""}
+{"url": "https://centsationalstyle.com/feed/", "name": "Centsational Style", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.howtogeek.com/feed/", "name": "How-To Geek", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.ikeahackers.net/feed", "name": "IKEA Hackers", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.makeuseof.com/feed/", "name": "MakeUseOf", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://ohhappyday.com/feed/", "name": "Oh Happy Day!", "options": {"comments": false}, "recipe": {}, "drop": "newest item 1543 days old"}
+{"url": "https://www.wonderhowto.com/rss.xml", "name": "WonderHowTo", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/ConservationInternationalBlog", "name": "Conservation International: Human Nature blog", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 429 days old"}
+{"url": "https://bionicplanet.libsyn.com/rss", "name": "Bionic Planet (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCam5sCp6mzGBcn8ZBB2RBJg", "name": "Conservation International (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://theconversation.com/au/environment/articles.atom", "name": "The Conversation: Environment + Energy", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://timesofindia.indiatimes.com/rssfeeds/2647163.cms", "name": "The Times of India: Environment", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.goodgoodgood.co/articles/rss.xml", "name": "Good Good Good", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.npr.org/1025/rss.xml", "name": "NPR: Environment", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Climate.xml", "name": "The New York Times: Climate and Environment", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.prakati.in/feed/", "name": "Prakati India", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.fashionbeans.com/rss-feed/?category=fashion", "name": "FashionBeans: Fashion", "options": {"comments": false}, "recipe": {"summary_cut_at": ["&#8230; <a href=\""]}, "drop": ""}
+{"url": "https://www.elle.com/rss/fashion.xml/", "name": "ELLE: Fashion", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://fashionista.com/.rss/excerpt/", "name": "Fashionista", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.whowhatwear.com/rss", "name": "Who What Wear", "options": {}, "recipe": {"text_from": "title"}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/FashionandStyle.xml", "name": "The New York Times: Style", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.popsugar.com/fashion/feed", "name": "POPSUGAR: Fashion", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.refinery29.com/fashion/rss.xml", "name": "Refinery29: Fashion", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=bgfilms", "name": "Binging with Babish (YouTube)", "options": {}, "recipe": {"title_suffixes": [" | With Babish", " | Binging with Babish"]}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=BonAppetitDotCom", "name": "Bon Appétit (YouTube)", "options": {}, "recipe": {"title_suffixes": [" | Bon Appétit"]}, "drop": ""}
+{"url": "http://budgetbytes.blogspot.com/feeds/posts/default", "name": "Budget Bytes", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://cnz.to/feed/", "name": "Chocolate & Zucchini", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://www.dinneralovestory.com/feed/", "name": "Dinner: A Love Story", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/food52-TheAandMBlog", "name": "Food52", "options": {}, "recipe": {}, "drop": "newest item 529 days old"}
+{"url": "https://greenkitchenstories.com/feed/", "name": "Green Kitchen Stories", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": "newest item 1012 days old"}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=LauraVitalesKitchen", "name": "Laura in the Kitchen (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.loveandlemons.com/feed/", "name": "Love and Lemons", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.loveandoliveoil.com/feed", "name": "Love and Olive Oil", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/DiningandWine.xml", "name": "The New York Times: Food", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=SeriousEats", "name": "Serious Eats (YouTube)", "options": {}, "recipe": {}, "drop": "newest item 791 days old"}
+{"url": "http://feeds.feedburner.com/seriouseats/recipes", "name": "Serious Eats: Recipes", "options": {}, "recipe": {}, "drop": "newest item 2094 days old"}
+{"url": "http://www.shutterbean.com/feed/", "name": "Shutterbean", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.sproutedkitchen.com/home?format=rss", "name": "Sprouted Kitchen", "options": {}, "recipe": {}, "drop": "newest item 697 days old"}
+{"url": "http://feeds.feedburner.com/smittenkitchen", "name": "Smitten Kitchen", "options": {"comments": false}, "recipe": {"summary_cut_at": ["<p><a class=\"more-link\""]}, "drop": ""}
+{"url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "name": "BBC Sport: Football", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/edition_football.rss", "name": "CNN: Football", "options": {}, "recipe": {}, "drop": "CNN stopped updating these feeds in 2023"}
+{"url": "https://www.thehindu.com/sport/football/feeder/default.rss", "name": "The Hindu: Football", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Soccer.xml", "name": "The New York Times: Soccer", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.soccernews.com/feed", "name": "SoccerNews", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/CrackedRSS", "name": "Cracked", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/Explosm", "name": "Explosm (Cyanide and Happiness)", "options": {}, "recipe": {}, "drop": "newest item 1830 days old"}
+{"url": "http://feeds.feedburner.com/failblog", "name": "FAIL Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/icanhascheezburger", "name": "I Can Has Cheezburger?", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://phdcomics.com/gradfeed.php", "name": "PHD Comics", "options": {}, "recipe": {}, "drop": "newest item 1789 days old"}
+{"url": "https://www.penny-arcade.com/feed", "name": "Penny Arcade", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://postsecret.com/feed/?alt=rss", "name": "PostSecret", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.smbc-comics.com/comic/rss", "name": "Saturday Morning Breakfast Cereal", "options": {}, "recipe": {"title_prefixes": ["Saturday Morning Breakfast Cereal - "], "summary_cut_at": ["Today's News:"]}, "drop": ""}
+{"url": "https://thebloggess.com/feed/", "name": "The Bloggess", "options": {"comments": false}, "recipe": {"summary_cut_at": ["<a class=\"more-link\""], "image_from": "page"}, "drop": ""}
+{"url": "http://syndication.thedailywtf.com/TheDailyWtf", "name": "The Daily WTF", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/oatmealfeed", "name": "The Oatmeal", "options": {}, "recipe": {"summary_cut_at": ["View on my website"]}, "drop": ""}
+{"url": "https://www.theonion.com/rss", "name": "The Onion", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.gamespot.com/feeds/mashup/", "name": "GameSpot", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://indiegamesplus.com/feed", "name": "Indie Games Plus", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/psblog", "name": "PlayStation Blog", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.polygon.com/rss/index.xml", "name": "Polygon", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/RockPaperShotgun", "name": "Rock Paper Shotgun", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://store.steampowered.com/feeds/news.xml", "name": "Steam: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/TheAncientGamingNoob", "name": "The Ancient Gaming Noob", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.escapistmagazine.com/v2/feed/", "name": "The Escapist", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.megaphone.fm/ESP5765452710", "name": "30 for 30 (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn more about your ad choices"]}, "drop": ""}
+{"url": "https://feeds.feedburner.com/dancarlin/history?format=xml", "name": "Dan Carlin's Hardcore History (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.historyisnowmagazine.com/blog?format=RSS", "name": "History Is Now Magazine", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.historynet.com/feed", "name": "HistoryNet", "options": {}, "recipe": {}, "drop": "newest item 917 days old"}
+{"url": "http://feeds.thememorypalace.us/thememorypalace", "name": "The Memory Palace (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn about your ad choices"], "image_from": "page"}, "drop": ""}
+{"url": "https://www.decor8blog.com/blog?format=rss", "name": "decor8: Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/core77/blog", "name": "Core77", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://design-milk.com/category/interior-design/feed/", "name": "Design Milk: Interior Design", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/fubiz", "name": "Fubiz Media", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://inmyownstyle.com/feed", "name": "In My Own Style", "options": {"comments": false}, "recipe": {"summary_cut_at": ["If you enjoyed this post you may also enjoy", "Republishing this article in full"]}, "drop": ""}
+{"url": "http://www.home-designing.com/feed", "name": "Home Designing", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.dezeen.com/interiors/feed/", "name": "Dezeen: Interiors", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.idealhome.co.uk/feed", "name": "Ideal Home: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.lizmarieblog.com/feed/", "name": "Liz Marie Blog", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": "newest item 628 days old"}
+{"url": "https://theinspiredroom.net/feed/", "name": "The Inspired Room", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/blogspot/ZBcZ", "name": "Thrifty Decor Chick", "options": {}, "recipe": {"summary_cut_at": ["This content is property of Thrifty Decor Chick"]}, "drop": ""}
+{"url": "https://www.trendir.com/feed/", "name": "Trendir", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/yankodesign", "name": "Yanko Design", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.yatzer.com/rss.xml", "name": "Yatzer", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.younghouselove.com/feed/", "name": "Young House Love", "options": {}, "recipe": {"summary_cut_at": ["Continue reading"]}, "drop": ""}
+{"url": "https://www.designboom.com/design/feed", "name": "designboom: Design", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://indianmemetemplates.com/feed/", "name": "Indian Meme Templates", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://knowyourmeme.com/newsfeed.rss", "name": "Know Your Meme: Newsfeed", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://memebase.cheezburger.com/rss", "name": "Memebase", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/blogspot/GlZMR", "name": "Rabbit Ramblings", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://yucksauce.com/feed/", "name": "YuckSauce", "options": {"comments": false}, "recipe": {}, "drop": "newest item 740 days old"}
+{"url": "https://feeds2.feedburner.com/slashfilm", "name": "/Film", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.aintitcool.com/node/feed/", "name": "Ain't It Cool News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.comingsoon.net/feed", "name": "ComingSoon.net", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://deadline.com/feed/", "name": "Deadline", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.firstshowing.net/feed/", "name": "FirstShowing.net", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.indiewire.com/feed", "name": "IndieWire", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.bleedingcool.com/movies/feed/", "name": "Bleeding Cool: Movies", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://variety.com/feed/", "name": "Variety", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://consequenceofsound.net/feed", "name": "Consequence", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/metalinjection", "name": "Metal Injection", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.musicbusinessworldwide.com/feed/", "name": "Music Business Worldwide", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://pitchfork.com/rss/news", "name": "Pitchfork: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feed.songexploder.net/songexploder", "name": "Song Exploder (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCwmZiChSryoWQCZMIQezgTg", "name": "BBC Earth (YouTube)", "options": {}, "recipe": {"title_suffixes": [" | BBC Earth"]}, "drop": ""}
+{"url": "https://rss.acast.com/bbcearthpodcast", "name": "BBC Earth Podcast (podcast)", "options": {}, "recipe": {}, "drop": "newest item 1467 days old"}
+{"url": "https://markavery.info/blog/feed/", "name": "Mark Avery: Blog", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.pbs.org/wnet/nature/blog/feed/", "name": "PBS Nature: Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCSyg9cb3Iq-NtlbxqNB9wGw", "name": "Explore Oceans (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCpVm7bg6pXKo1Pr6k5kxG9A", "name": "National Geographic (YouTube)", "options": {}, "recipe": {"title_suffixes": [" | National Geographic"], "drop_title_starts": ["Paid content for"]}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCcBp_9YPyma4c3HTadmRJ3Q", "name": "Nature on PBS (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://reflectionsofthenaturalworld.com/feed/", "name": "Reflections of the Natural World", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://naturecanada.ca/category/news/blog/feed/", "name": "Nature Canada: Stories", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC7c8mE90qCtu11z47U0KErg", "name": "Nature Video (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/world/rss.xml", "name": "BBC News: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/edition_world.rss", "name": "CNN: World", "options": {}, "recipe": {"drop_title_contains": ["Home Equity", "Cash Out of Your Home", "cash back card", "credit card interest", "intro APR"]}, "drop": "real articles from 2023, newer items are ads"}
+{"url": "https://www.cnbc.com/id/100727362/device/rss/rss.html", "name": "CNBC: International", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/ndtvnews-world-news", "name": "NDTV: World News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", "name": "The New York Times: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://news.google.com/rss", "name": "Google News: Top stories", "options": {}, "recipe": {"text_from": "title"}, "drop": ""}
+{"url": "http://feeds.washingtonpost.com/rss/world", "name": "The Washington Post: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms", "name": "The Times of India: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.theguardian.com/international/rss", "name": "The Guardian: International", "options": {}, "recipe": {"summary_cut_at": ["Continue reading..."]}, "drop": ""}
+{"url": "https://affordanything.com/feed/", "name": "Afford Anything (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/AffordAnythingFeed", "name": "Afford Anything (podcast, FeedBurner)", "options": {}, "recipe": {}, "drop": "duplicate of feed 286"}
+{"url": "https://feeds2.feedburner.com/budgetsaresexy", "name": "Budgets Are Sexy", "options": {"comments": false}, "recipe": {"summary_cut_at": ["Read More"]}, "drop": ""}
+{"url": "https://www.financialsamurai.com/feed/", "name": "Financial Samurai", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.feedburner.com/Frugalwoods", "name": "Frugalwoods", "options": {"comments": false}, "recipe": {}, "drop": "newest item 1225 days old"}
+{"url": "http://investlikethebest.libsyn.com/rss", "name": "Invest Like the Best (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.megaphone.fm/listen-money-matters", "name": "Listen Money Matters (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 2420 days old"}
+{"url": "https://www.moneycrashers.com/feed/", "name": "Money Crashers", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.makingsenseofcents.com/feed", "name": "Making Sense of Cents", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://millennialmoney.com/feed/", "name": "Millennial Money", "options": {"comments": false}, "recipe": {}, "drop": "newest item 681 days old"}
+{"url": "https://moneysavingmom.com/feed/", "name": "Money Saving Mom", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.moneyunder30.com/feed", "name": "Money Under 30", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/MoneyNing", "name": "MoneyNing", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://mywifequitherjob.com/feed/", "name": "MyWifeQuitHerJob (podcast)", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.nerdwallet.com/blog/feed/", "name": "NerdWallet", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://obliviousinvestor.com/feed/", "name": "Oblivious Investor", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.savingadvice.com/feed/", "name": "SavingAdvice.com", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://daveramsey.libsyn.com/rss", "name": "The Ramsey Show (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Ramsey Solutions Privacy Policy"]}, "drop": ""}
+{"url": "http://feeds.killeraces.com/wisebread", "name": "Wise Bread", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://iso.500px.com/feed/", "name": "500px ISO", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/DigitalPhotographySchool", "name": "Digital Photography School", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.lightstalking.com/feed/", "name": "Light Stalking", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://petapixel.com/feed/", "name": "PetaPixel", "options": {}, "recipe": {"summary_cut_at": ["Read More"]}, "drop": ""}
+{"url": "http://feeds.feedburner.com/OneBigPhoto", "name": "One Big Photo", "options": {"comments": false}, "recipe": {}, "drop": "newest item 945 days old, guest-post spam"}
+{"url": "http://feeds.feedburner.com/blogspot/WOBq", "name": "Strobist", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.bostonglobe.com/rss/bigpicture", "name": "The Boston Globe: The Big Picture", "options": {}, "recipe": {}, "drop": "newest item 2425 days old"}
+{"url": "https://g1.globo.com/rss/g1/politica/", "name": "G1: Política", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://agenciabrasil.ebc.com.br/rss/politica/feed.xml", "name": "Agência Brasil: Política", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.cartacapital.com.br/politica/feed/", "name": "CartaCapital: Política", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.congressoemfoco.com.br/feed", "name": "Congresso em Foco", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.correiobraziliense.com.br/politica/rss.xml", "name": "Correio Braziliense: Política", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.gazetadopovo.com.br/feed/rss/republica.xml", "name": "Gazeta do Povo: República", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://jornaldebrasilia.com.br/noticias/politica-e-poder/feed/", "name": "Jornal de Brasília: Política e Poder", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.jota.info/feed", "name": "JOTA", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://jovempan.com.br/noticias/politica/feed", "name": "Jovem Pan: Política", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.poder360.com.br/feed/", "name": "Poder360", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://veja.abril.com.br/politica/feed/", "name": "Veja: Política", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.camara.leg.br/noticias/rss/dinamico/POLITICA", "name": "Câmara dos Deputados: Política", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.bbci.co.uk/news/politics/rss.xml", "name": "BBC News: Politics (UK)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.theguardian.com/politics/rss", "name": "The Guardian: Politics (UK)", "options": {}, "recipe": {"summary_cut_at": ["Continue reading..."]}, "drop": ""}
+{"url": "https://www.theguardian.com/us-news/us-politics/rss", "name": "The Guardian: US politics", "options": {}, "recipe": {"summary_cut_at": ["Continue reading..."]}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml", "name": "The New York Times: Politics", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.washingtonpost.com/rss/politics", "name": "The Washington Post: Politics", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.npr.org/1014/rss.xml", "name": "NPR: Politics", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.politico.com/politics-news.xml", "name": "Politico: Politics", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.cnbc.com/id/10000113/device/rss/rss.html", "name": "CNBC: Politics", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://foreignpolicy.com/feed/", "name": "Foreign Policy", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://theconversation.com/uk/politics/articles.atom", "name": "The Conversation: Politics (UK)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://medium.com/feed/better-programming", "name": "Better Programming", "options": {}, "recipe": {}, "drop": "newest item over 1100 days old"}
+{"url": "http://feeds.codenewbie.org/cnpodcast.xml", "name": "CodeNewbie (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/codinghorror", "name": "Coding Horror", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.simplecast.com/dLRotFGk", "name": "Developer Tea (podcast)", "options": {}, "recipe": {"summary_cut_at": ["🧡 Leave a Review", "If you're enjoying the show and want to support"]}, "drop": ""}
+{"url": "https://engineering.fb.com/feed/", "name": "Engineering at Meta", "options": {}, "recipe": {"summary_cut_at": ["[...]"], "image_from": "page"}, "drop": ""}
+{"url": "https://slack.engineering/feed", "name": "Engineering at Slack", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://codeascraft.com/feed/atom/", "name": "Etsy: Code as Craft", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.twit.tv/floss.xml", "name": "FLOSS Weekly (podcast)", "options": {"comments": false}, "recipe": {"summary_cut_at": ["Get episodes ad-free with Club TWiT"]}, "drop": ""}
+{"url": "https://about.gitlab.com/atom.xml", "name": "GitLab Blog", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.feedburner.com/GDBcode", "name": "Google Developers Blog", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=GoogleTechTalks", "name": "Google TechTalks (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://medium.com/feed/hackernoon", "name": "Hacker Noon", "options": {}, "recipe": {}, "drop": "newest item over 2000 days old"}
+{"url": "https://feeds.simplecast.com/gvtxUiIf", "name": "Hanselminutes (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feed.infoq.com", "name": "InfoQ", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://blog.jooq.org/feed", "name": "jOOQ: Java, SQL and jOOQ", "options": {"comments": false}, "recipe": {"summary_cut_at": ["Continue reading"]}, "drop": ""}
+{"url": "https://www.joelonsoftware.com/feed/", "name": "Joel on Software", "options": {}, "recipe": {}, "drop": "newest item over 1400 days old"}
+{"url": "https://martinfowler.com/feed.atom", "name": "Martin Fowler", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://buffer.com/resources/overflow/rss/", "name": "Buffer: Overflow", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://softwareengineeringdaily.com/category/podcast/feed", "name": "Software Engineering Daily (podcast)", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.thecrazyprogrammer.com/category/programming/feed", "name": "The Crazy Programmer: Programming", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/ProgrammingThrowdown", "name": "Programming Throwdown (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://robertheaton.com/feed.xml", "name": "Robert Heaton", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item over 500 days old"}
+{"url": "http://scripting.com/rss.xml", "name": "Scripting News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/se-radio", "name": "Software Engineering Radio (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://developers.soundcloud.com/blog/blog.rss", "name": "SoundCloud: Backstage Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://stackabuse.com/rss/", "name": "Stack Abuse", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://stackoverflow.blog/feed/", "name": "Stack Overflow Blog", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://6figuredev.com/feed/rss/", "name": "The 6 Figure Developer (podcast)", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": "newest item over 1500 days old"}
+{"url": "https://medium.com/feed/airbnb-engineering", "name": "The Airbnb Tech Blog", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://cynicaldeveloper.com/feed/podcast", "name": "The Cynical Developer (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://github.blog/feed/", "name": "The GitHub Blog", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://blog.jetbrains.com/feed", "name": "The JetBrains Blog", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.transistor.fm/productivity-in-tech-podcast", "name": "The PIT Show (podcast)", "options": {}, "recipe": {}, "drop": "newest item over 2000 days old"}
+{"url": "https://thewomenintechshow.com/category/podcast/feed/", "name": "The Women in Tech Show (podcast)", "options": {}, "recipe": {}, "drop": "newest item over 1200 days old"}
+{"url": "https://overreacted.io/rss.xml", "name": "overreacted", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://rss.sciam.com/sciam/60secsciencepodcast", "name": "Scientific American: 60-Second Science (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn more about your ad choices"], "image_from": "page"}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "name": "BBC News: Science and Environment", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://podcasts.files.bbci.co.uk/p002w557.rss", "name": "BBC Radio 4: Discovery (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://flowingdata.com/feed", "name": "FlowingData", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.omnycontent.com/d/playlist/aaea4e69-af51-495e-afc9-a9760146922b/2a195077-f014-41d2-8313-ab190186b4c2/277bcd5c-0a05-4c14-8ba6-ab190186b4d5/podcast.rss", "name": "Gastropod (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn more about your ad choices"]}, "drop": ""}
+{"url": "https://feeds.npr.org/510308/podcast.xml", "name": "Hidden Brain (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Hosted by Simplecast, an AdsWizz company"], "image_from": "page"}, "drop": ""}
+{"url": "https://feeds.npr.org/510307/podcast.xml", "name": "Invisibilia (podcast)", "options": {}, "recipe": {"summary_cut_at": ["<br/><br/>See <a"]}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Science.xml", "name": "The New York Times: Science", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.sciencedaily.com/rss/all.xml", "name": "ScienceDaily", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://phys.org/rss-feed/", "name": "Phys.org", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.popsci.com/arcio/rss/", "name": "Popular Science", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://probablyscience.libsyn.com/rss", "name": "Probably Science (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.wnyc.org/radiolab", "name": "Radiolab (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Hosted by Simplecast, an AdsWizz company"]}, "drop": ""}
+{"url": "https://feeds.simplecast.com/y1LF_sn2", "name": "Sawbones (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Help support this show and unlock bonus content"]}, "drop": ""}
+{"url": "https://shirtloadsofscience.libsyn.com/rss", "name": "Shirtloads of Science (podcast)", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.wired.com/feed/category/science/latest/rss", "name": "WIRED: Science", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.sciam.com/ScientificAmerican-Global", "name": "Scientific American", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://podcasts.files.bbci.co.uk/b00snr0w.rss", "name": "The Infinite Monkey Cage (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.twis.org/feed/", "name": "This Week in Science (podcast)", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.space.com/feeds/all", "name": "Space.com", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.nasa.gov/rss/dyn/breaking_news.rss", "name": "NASA: Breaking News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=spacexchannel", "name": "SpaceX (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://sports.yahoo.com/rss/", "name": "Yahoo Sports", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/sport/rss.xml", "name": "BBC Sport", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/edition_sport.rss", "name": "CNN: Sport", "options": {}, "recipe": {}, "drop": "CNN stopped updating these feeds in 2023"}
+{"url": "http://feeds.skynews.com/feeds/rss/sports.xml", "name": "Sky News: Sport", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", "name": "The Times of India: Sports", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://indianexpress.com/section/sports/feed/", "name": "The Indian Express: Sports", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.espn.com/espn/rss/news", "name": "ESPN: Top Headlines", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feld.com/archives/tag/blog/feed", "name": "Feld Thoughts: Blog tag", "options": {}, "recipe": {}, "drop": "newest item 564 days old"}
+{"url": "http://feeds.feedburner.com/entrepreneur/latest", "name": "Entrepreneur: Latest", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feld.com/feed", "name": "Feld Thoughts", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=GaryVaynerchuk", "name": "GaryVee (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.inc.com/rss/", "name": "Inc.com", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=marieforleo", "name": "Marie Forleo (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.aaronsw.com/2002/feeds/pgessays.rss", "name": "Paul Graham: Essays", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.producthunt.com/feed", "name": "Product Hunt", "options": {}, "recipe": {"summary_cut_at": ["Discussion"]}, "drop": ""}
+{"url": "https://feeds2.feedburner.com/SmallBusinessTrends", "name": "Small Business Trends", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/smartpassiveincome", "name": "Smart Passive Income", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://steveblank.com/feed/", "name": "Steve Blank", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.intercom.com/blog/feed", "name": "The Intercom Blog", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://startupjunkie.libsyn.com/rss", "name": "Startup Junkies Podcast", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.feedburner.com/venturebeat/SZYF", "name": "VentureBeat", "options": {}, "recipe": {"summary_cut_at": ["Read more"]}, "drop": ""}
+{"url": "https://atp.fm/rss", "name": "Accidental Tech Podcast", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.relay.fm/analogue/feed", "name": "Analog(ue) (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.arstechnica.com/arstechnica/index", "name": "Ars Technica", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.cnet.com/rss/news/", "name": "CNET: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=CNETTV", "name": "CNET (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.relay.fm/clockwise/feed", "name": "Clockwise (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/TechCrunch", "name": "Crunch Hype", "options": {}, "recipe": {}, "drop": "affiliate spam blog posing as TechCrunch, wrong content for its name"}
+{"url": "https://www.engadget.com/rss.xml", "name": "Engadget", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://news.ycombinator.com/rss", "name": "Hacker News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://lifehacker.com/rss", "name": "Lifehacker", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=LinusTechTips", "name": "Linus Tech Tips (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=marquesbrownlee", "name": "Marques Brownlee (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.mashable.com/Mashable", "name": "Mashable", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml", "name": "The New York Times: Technology", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://readwrite.com/feed/", "name": "ReadWrite", "options": {}, "recipe": {}, "drop": "gambling and sports-betting news takeover, no tech content"}
+{"url": "https://feeds.megaphone.fm/replyall", "name": "Reply All (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn more about your ad choices"]}, "drop": ""}
+{"url": "https://www.relay.fm/rocket/feed", "name": "Rocket (podcast)", "options": {}, "recipe": {}, "drop": "newest item 1093 days old"}
+{"url": "http://stratechery.com/feed/", "name": "Stratechery", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.slashdot.org/Slashdot/slashdotMain", "name": "Slashdot", "options": {}, "recipe": {"summary_cut_at": ["Read more of this story"], "image_from": "page"}, "drop": ""}
+{"url": "https://www.blog.google/rss/", "name": "Google: The Keyword", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://thenextweb.com/feed/", "name": "The Next Web", "options": {}, "recipe": {"summary_cut_at": ["This story continues"]}, "drop": ""}
+{"url": "https://www.theverge.com/rss/index.xml", "name": "The Verge", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=TheVerge", "name": "The Verge (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.megaphone.fm/vergecast", "name": "The Vergecast (podcast)", "options": {}, "recipe": {"summary_cut_at": ["Learn more about your ad choices"], "image_from": "page"}, "drop": ""}
+{"url": "https://feeds.twit.tv/twit.xml", "name": "This Week in Tech (podcast)", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=unboxtherapy", "name": "Unbox Therapy (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.theregister.com/headlines.rss", "name": "The Register", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.bleedingcool.com/tv/feed/", "name": "Bleeding Cool: TV", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://tvline.com/feed/", "name": "TVLine", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/thetvaddict/AXob", "name": "The TV Addict", "options": {"comments": false}, "recipe": {}, "drop": "newest item 647 days old, casino game spam"}
+{"url": "http://feeds.bbci.co.uk/sport/tennis/rss.xml", "name": "BBC Sport: Tennis", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/edition_tennis.rss", "name": "CNN: Tennis", "options": {}, "recipe": {}, "drop": "CNN stopped updating these feeds in 2023"}
+{"url": "https://feed.podbean.com/essentialtennis/feed.xml", "name": "Essential Tennis (podcast)", "options": {"comments": false}, "recipe": {}, "drop": "newest item 770 days old"}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Tennis.xml", "name": "The New York Times: Tennis", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.perfect-tennis.com/feed/", "name": "Perfect Tennis", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.thehindu.com/sport/tennis/feeder/default.rss", "name": "The Hindu: Tennis", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://indianexpress.com/section/sports/tennis/feed/", "name": "The Indian Express: Tennis", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.espn.com/espn/rss/tennis/news", "name": "ESPN Brasil: Tênis", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://adventure.com/feed/", "name": "Adventure.com", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.atlasobscura.com/feeds/latest", "name": "Atlas Obscura", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/cnn_travel.rss", "name": "CNN: Travel", "options": {}, "recipe": {}, "drop": "CNN stopped updating these feeds in 2023"}
+{"url": "http://feeds2.feedburner.com/EverythingEverywhere/", "name": "Everything Everywhere (podcast)", "options": {}, "recipe": {"summary_cut_at": ["<p class=\"read-more-container\">"]}, "drop": ""}
+{"url": "https://www.livelifetravel.world/feed/", "name": "Live Life Travel", "options": {}, "recipe": {}, "drop": "newest item 2357 days old"}
+{"url": "http://feeds.feedburner.com/MillionMileSecrets", "name": "Million Mile Secrets", "options": {"comments": false}, "recipe": {}, "drop": "newest item 883 days old"}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Travel.xml", "name": "The New York Times: Travel", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.youtube.com/feeds/videos.xml?user=ECastee", "name": "TFIL: Every Country A-Z (YouTube)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/thepointsguy", "name": "The Points Guy", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.nomadicmatt.com/travel-blog/feed/", "name": "Nomadic Matt", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.traveldudes.com/feed/", "name": "Travel Dudes", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.smashingmagazine.com/feed", "name": "Smashing Magazine", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/JustCreativeDesignBlog", "name": "JUST Creative", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.nngroup.com/feed/rss/", "name": "Nielsen Norman Group", "options": {}, "recipe": {"drop_title_starts": ["Job Opening:"], "image_from": "page"}, "drop": ""}
+{"url": "https://uxdesign.cc/feed", "name": "UX Collective", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://uxmovement.com/feed/", "name": "UX Movement", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://alistapart.com/main/feed/", "name": "A List Apart", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://css-tricks.com/feed/", "name": "CSS-Tricks", "options": {"comments": false}, "recipe": {"summary_cut_at": ["originally handwritten"], "image_from": "page"}, "drop": ""}
+{"url": "https://davidwalsh.name/feed", "name": "David Walsh Blog", "options": {"comments": false}, "recipe": {"drop_title_contains": ["(Sponsored)"]}, "drop": ""}
+{"url": "https://gosink.in/rss/", "name": "Sink In", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://albertodebortoli.com/rss/", "name": "Alberto De Bortoli", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://augmentedcode.io/feed/", "name": "Augmented Code", "options": {"comments": false}, "recipe": {}, "drop": "newest item 767 days old"}
+{"url": "https://benoitpasquier.com/index.xml", "name": "Benoit Pasquier", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 1293 days old"}
+{"url": "https://swiftrocks.com/rss.xml", "name": "Bruno Rocha", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://developer.apple.com/news/rss/news.rss", "name": "Apple Developer: News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://mobilea11y.com/index.xml", "name": "Mobile A11y", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://oleb.net/blog/atom.xml", "name": "Ole Begemann", "options": {}, "recipe": {}, "drop": "newest item 374 days old"}
+{"url": "https://www.swiftbysundell.com/feed.rss", "name": "Swift by Sundell", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://swiftbysundell.com/feed.rss", "name": "Swift by Sundell (second address)", "options": {}, "recipe": {}, "drop": "duplicate of feed 480, same items"}
+{"url": "https://atomicbird.com/index.xml", "name": "The Atomic Birdhouse", "options": {}, "recipe": {}, "drop": "newest item 1682 days old"}
+{"url": "https://www.fabisevi.ch/feed.xml", "name": "Joe Fabisevich", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.relay.fm/radar/feed", "name": "Under the Radar (podcast)", "options": {}, "recipe": {"summary_cut_at": ["This episode of Under the Radar is sponsored by"]}, "drop": ""}
+{"url": "https://useyourloaf.com/blog/rss.xml", "name": "Use Your Loaf", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://inessential.com/xml/rss.xml", "name": "inessential.com", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.abc.net.au/news/feed/1948/rss.xml", "name": "ABC News Australia: Media", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.perthnow.com.au/news/feed", "name": "PerthNow", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.canberratimes.com.au/rss.xml", "name": "The Canberra Times", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/IndependentAustralia", "name": "Independent Australia", "options": {}, "recipe": {"summary_cut_at": ["read now..."], "drop_title_contains": ["TradingView vs"]}, "drop": ""}
+{"url": "https://www.businessnews.com.au/rssfeed/latest.rss", "name": "Business News WA", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/com/rCTl", "name": "Crikey", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.thedailystar.net/frontpage/rss.xml", "name": "The Daily Star: Front Page", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 1617 days old"}
+{"url": "https://www.bd24live.com/feed", "name": "BD24Live", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.jagonews24.com/rss/rss.xml", "name": "জাগো নিউজ ২৪", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.prothomalo.com/feed/", "name": "প্রথম আলো", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://rss.home.uol.com.br/index.xml", "name": "UOL", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://riotimesonline.com/feed/", "name": "The Rio Times", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://www.brasilwire.com/feed/", "name": "Brasil Wire", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://jornaldebrasilia.com.br/feed/", "name": "Jornal de Brasília", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://g1.globo.com/rss/g1/", "name": "G1", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml", "name": "Agência Brasil", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.bbci.co.uk/portuguese/rss.xml", "name": "BBC News Brasil", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.cnnbrasil.com.br/feed/", "name": "CNN Brasil", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.metropoles.com/feed", "name": "Metrópoles", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.cartacapital.com.br/feed/", "name": "CartaCapital", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.intercept.com.br/feed/", "name": "The Intercept Brasil", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://apublica.org/feed/", "name": "Agência Pública", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://exame.com/feed/", "name": "Exame", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://tecnoblog.net/feed/", "name": "Tecnoblog", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.cbc.ca/cmlink/rss-topstories", "name": "CBC: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://globalnews.ca/feed/", "name": "Global News", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://business.financialpost.com/feed/", "name": "Financial Post", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://nationalpost.com/feed/", "name": "National Post", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://theprovince.com/feed/", "name": "The Province", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.lapresse.ca/actualites/rss", "name": "La Presse: Actualités", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.france24.com/en/rss", "name": "France 24", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.mediapart.fr/articles/feed", "name": "Mediapart", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.parisstaronline.com/feed", "name": "Paris Star", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.lemonde.fr/rss/une.xml", "name": "Le Monde: À la une", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.nouvelobs.com/a-la-une/rss.xml", "name": "L'Obs: À la une", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.francetvinfo.fr/titres.rss", "name": "Franceinfo: Les titres", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.ladepeche.fr/rss.xml", "name": "La Dépêche du Midi", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.sudouest.fr/essentiel/rss.xml", "name": "Sud Ouest: L'essentiel", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.ouest-france.fr/rss-en-continu.xml", "name": "Ouest-France: Actualité", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://newsfeed.zeit.de/index", "name": "ZEIT ONLINE", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.faz.net/rss/aktuell/", "name": "FAZ.NET: Aktuell", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://www.tagesschau.de/xml/rss2", "name": "tagesschau", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.dw.com/rdf/rss-en-all", "name": "Deutsche Welle: English", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.hongkongfp.com/feed/", "name": "Hong Kong Free Press", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.hongkongnews.net/rss/b82693edf38ebff8", "name": "hongkongnews.net", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/world/asia/india/rss.xml", "name": "BBC News: India", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "name": "Times of India: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.thehindu.com/feeder/default.rss", "name": "The Hindu: Home", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/ndtvnews-top-stories", "name": "NDTV: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.indiatoday.in/rss/home", "name": "India Today: Latest Stories", "options": {}, "recipe": {"drop_title_contains": ["check deal", "check the deal"]}, "drop": ""}
+{"url": "https://www.business-standard.com/rss/home_page_top_stories.rss", "name": "Business Standard: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.freepressjournal.in/stories.rss", "name": "Free Press Journal", "options": {"comments": false}, "recipe": {"summary_cut_at": ["To get details on exclusive and budget-friendly property deals"]}, "drop": ""}
+{"url": "https://www.oneindia.com/rss/news-fb.xml", "name": "Oneindia", "options": {}, "recipe": {}, "drop": "newest item 1435 days old"}
+{"url": "http://feeds.feedburner.com/ScrollinArticles.rss", "name": "Scroll.in", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.thehindubusinessline.com/feeder/default.rss", "name": "The Hindu BusinessLine: Home", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/techgenyz", "name": "TechGenyz", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/opindia", "name": "OpIndia", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://prod-qt-images.s3.amazonaws.com/production/swarajya/feed.xml", "name": "Swarajya", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.amarujala.com/rss/breaking-news.xml", "name": "Amar Ujala: Breaking News", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.bhaskar.com/rss-feed/1061/", "name": "Dainik Bhaskar: Desh", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.republika.co.id/rss/", "name": "Republika Online", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.divyabhaskar.co.in/rss-feed/1037/", "name": "Divya Bhaskar: India", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.tabnak.ir/fa/rss/allnews", "name": "Tabnak (تابناک)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.isna.ir/rss", "name": "ISNA (ایسنا)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.mehrnews.com/rss", "name": "Mehr News Agency (مهر)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.khabaronline.ir/rss", "name": "Khabaronline (خبرآنلاین)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.asriran.com/fa/rss/allnews", "name": "Asr Iran (عصر ایران)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.breakingnews.ie/bntopstories", "name": "BreakingNews.ie: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/ietopstories", "name": "Irish Examiner: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.feedburner.com/IrishCentral", "name": "IrishCentral", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.irishmirror.ie/?service=rss", "name": "Irish Mirror", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.ansa.it/sito/ansait_rss.xml", "name": "ANSA: Primo piano", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://feeds.thelocal.com/rss/it", "name": "The Local: Italy", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.diariodelweb.it/rss/home/", "name": "DiariodelWeb.it", "options": {}, "recipe": {}, "drop": "newest item 1477 days old"}
+{"url": "http://rss.adnkronos.com/RSS_PrimaPagina.xml", "name": "Adnkronos: Prima pagina", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.milannews.it/rss/", "name": "Milan News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.internazionale.it/sitemaps/rss.xml", "name": "Internazionale", "options": {}, "recipe": {"summary_cut_at": ["Leggi"]}, "drop": ""}
+{"url": "https://www.panorama.it/feeds/feed.rss", "name": "Panorama", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.japantimes.co.jp/feed/topstories/", "name": "The Japan Times: Top stories", "options": {}, "recipe": {}, "drop": "newest item 666 days old"}
+{"url": "http://feeds.feedburner.com/SdJapan", "name": "BRIDGE: Technology and Startups", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.nytimes.com/svc/collections/v1/publish/http://www.nytimes.com/topic/destination/japan/rss.xml", "name": "The New York Times: Japan", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.asahi.com/rss/asahi/newsheadlines.rdf", "name": "朝日新聞デジタル: 新着", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.reforma.com/rss/portada.xml", "name": "Reforma", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://vanguardia.com.mx/rss.xml", "name": "Vanguardia", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.elsiglodetorreon.com.mx/index.xml", "name": "El Siglo de Torreón: Portada", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.elfinanciero.com.mx/arc/outboundfeeds/rss/?outputType=xml", "name": "El Financiero", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.elnorte.com/rss/portada.xml", "name": "El Norte", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.informador.mx/rss/ultimas-noticias.xml", "name": "El Informador", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.24-horas.mx/feed/", "name": "24 Horas", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://mexiconewsdaily.com/feed/", "name": "Mexico News Daily", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://8columnas.com.mx/feed/", "name": "8 Columnas", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/Nigerianeye", "name": "Nigerian Eye", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.legit.ng/rss/all.rss", "name": "Legit.ng", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://dailypost.ng/feed", "name": "Daily Post Nigeria", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.premiumtimesng.com/feed", "name": "Premium Times Nigeria", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.informationng.com/feed", "name": "Information Nigeria", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://tribuneonlineng.com/feed/", "name": "Tribune Online", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://newsnblogs.com/feed/", "name": "News N Blogs", "options": {}, "recipe": {"image_from": "page"}, "drop": "generic guest-post spam, unrelated topics"}
+{"url": "https://www.urdupoint.com/rss/urdupoint.rss", "name": "UrduPoint: Urdu News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.inquirer.net/fullfeed", "name": "INQUIRER.net", "options": {}, "recipe": {"summary_cut_at": ["Keep on reading"]}, "drop": ""}
+{"url": "https://www.interaksyon.com/feed/", "name": "Interaksyon", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://www.philstar.com/rss/headlines", "name": "Philstar: Headlines", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.bworldonline.com/feed/", "name": "BusinessWorld", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.philnews.xyz/feeds/posts/default?alt=rss", "name": "PhilNews", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://data.gmanews.tv/gno/rss/news/feed.xml", "name": "GMA News Online: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://currentph.com/feed/", "name": "Current PH", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.topgear.com.ph/feed/rss1", "name": "Top Gear Philippines", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.eaglenews.ph/feed/", "name": "Eagle News", "options": {}, "recipe": {"image_from": "page"}, "drop": "newest item 782 days old"}
+{"url": "https://www.unbox.ph/feed/", "name": "UNBOX PH", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/Techpinas", "name": "TechPinas", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.feedburner.com/wPolitycepl", "name": "wPolityce.pl: Najnowsze", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.newsweek.pl/rss.xml", "name": "Newsweek Polska", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.dziennik.pl/Dziennik-PL/", "name": "Dziennik.pl", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.wirtualnemedia.pl/rss/wirtualnemedia_rss.xml", "name": "Wirtualnemedia.pl", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://rss.gazetaprawna.pl/GazetaPrawna", "name": "Gazeta Prawna", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.rmf24.pl/feed", "name": "RMF24", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://techcentral.co.za/feed", "name": "TechCentral", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.dailymaverick.co.za/dmrss/", "name": "Daily Maverick", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://rss.iol.io/iol/news", "name": "IOL: News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.thesouthafrican.com/feed/", "name": "The South African", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://feeds.thelocal.com/rss/es", "name": "The Local: Spain", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://rss.elconfidencial.com/espana/", "name": "El Confidencial: España", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.eldiario.es/rss/", "name": "elDiario.es", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://e00-expansion.uecdn.es/rss/portada.xml", "name": "Expansión: Portada", "options": {}, "recipe": {"summary_cut_at": ["Leer"]}, "drop": ""}
+{"url": "https://www.euroweeklynews.com/feed/", "name": "Euro Weekly News: Spain", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://k.img.com.ua/rss/ru/all_news2.0.xml", "name": "Korrespondent.net", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://tsn.ua/rss/full.rss", "name": "ТСН", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://gordonua.com/xml/rss_category/top.html", "name": "Гордон", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://nv.ua/rss/all.xml", "name": "НВ", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://espreso.tv/rss", "name": "Еспресо", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://gazeta.ua/rss", "name": "Gazeta.ua", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/rss.xml", "name": "BBC News: Home", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.dailymail.co.uk/home/index.rss", "name": "Daily Mail: Home", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.huffpost.com/section/world-news/feed", "name": "HuffPost: World News", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml", "name": "The New York Times: Top Stories", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.foxnews.com/foxnews/latest", "name": "Fox News", "options": {}, "recipe": {"drop_title_contains": ["Promo Code", "Bonus Code"]}, "drop": ""}
+{"url": "https://feeds.a.dj.com/rss/RSSWorldNews.xml", "name": "WSJ: World News", "options": {}, "recipe": {}, "drop": "newest item 697 days old"}
+{"url": "https://www.latimes.com/world-nation/rss2.0.xml", "name": "Los Angeles Times: World & Nation", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "http://rss.cnn.com/rss/edition.rss", "name": "CNN: International", "options": {}, "recipe": {}, "drop": "CNN stopped updating these feeds in 2023"}
+{"url": "https://rss.politico.com/playbook.xml", "name": "Politico: Playbook", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://podcasts.files.bbci.co.uk/p02nrsl2.rss", "name": "BBC: Test Match Special (podcast)", "options": {}, "recipe": {}, "drop": "Venna often cannot read its replies"}
+{"url": "https://feeds.npr.org/510333/podcast.xml", "name": "Throughline (podcast)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.makeupandbeautyblog.com/feed/", "name": "(empty)", "options": {}, "recipe": {}, "drop": "does not answer"}
+{"url": "http://feeds.soundcloud.com/users/soundcloud:users:261098918/sounds.rss", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
+{"url": "https://www.vox.com/rss/energy-and-environment/index.xml", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
+{"url": "https://www.interiordesign.net/rss/", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
+{"url": "http://feeds.nature.com/nature/rss/current?x=1", "name": "(empty)", "options": {}, "recipe": {}, "drop": "refuses feed readers (503)"}
+{"url": "https://www.nature.com/nature.rss", "name": "(empty)", "options": {}, "recipe": {}, "drop": "refuses feed readers (503)"}
+{"url": "https://rss.nytimes.com/services/xml/rss/nyt/Sports.xml", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
+{"url": "https://www.codewall.co.uk/feed/", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}

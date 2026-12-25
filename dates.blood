@@ -73,6 +73,11 @@ pub fn parse_feed_date(s: str) -> Option<i64> {
         let d = (try std.time.parse_date(t)).ok()
         if d is .Some(v) { let t0 = std.time.days_from_civil(v) * 86400; return if t0 < 0 { .None } else { .Some(t0) } }
     }
+    // No zone at all (exame.com): taken as UTC.
+    if t.len() == 19 && t.byte(10) == 'T' {
+        let ts3 = (try std.time.parse_rfc3339("${t}Z")).ok()
+        if ts3 is .Some(v) { return .Some(v.ns / 1_000_000_000) }
+    }
     // RFC 3339 with a space instead of `T` (seen in some WordPress feeds).
     if t.len() >= 19 && t.byte(10) == ' ' && t.byte(4) == '-' {
         let fixed = "${t[0..10]}T${t[11..t.len()]}"

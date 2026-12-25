@@ -23,7 +23,8 @@ pub struct Recipe {
     pub text_from: str = ""
     /// Which field is the article link: "" (as parsed), "guid" (some feeds put it there) or "comments".
     pub link_from: str = ""
-    /// Picture: "" (as parsed), "content" (first picture in the full text) or "none".
+    /// Picture: "" (as parsed), "content" (first picture in the full text), "page"
+    /// (feeds without pictures: the one the article page names for sharing) or "none".
     pub image_from: str = ""
     /// Why, in a sentence or two (written by the LLM, shown to you).
     pub notes: str = ""
@@ -52,7 +53,7 @@ pub fn recipe_problem(r: Recipe) -> str {
     if !lists_ok { return "each list holds at most 20 single-line entries of 1 to 200 bytes" }
     if r.text_from != "" && r.text_from != "summary" && r.text_from != "content" && r.text_from != "title" { return "text_from must be summary, content or title" }
     if r.link_from != "" && r.link_from != "guid" && r.link_from != "comments" { return "link_from must be guid or comments" }
-    if r.image_from != "" && r.image_from != "content" && r.image_from != "none" { return "image_from must be content or none" }
+    if r.image_from != "" && r.image_from != "content" && r.image_from != "page" && r.image_from != "none" { return "image_from must be content, page or none" }
     if r.notes.len() > 1000 { return "notes are limited to 1000 bytes" }
     ""
 }
@@ -161,7 +162,7 @@ pub fn recipe_prompt(sample: str, wish: str, current: Recipe) -> str {
     out.push("- summary_cut_at: text where the summary should end (e.g. \"The post \" for WordPress footers)\n")
     out.push("- text_from: \"summary\", \"content\" or \"title\" (which field holds the real text)\n")
     out.push("- link_from: \"guid\" or \"comments\" (only if the link field is wrong and that field holds the article)\n")
-    out.push("- image_from: \"content\" (take the first picture in the content) or \"none\"\n")
+    out.push("- image_from: \"content\" (take the first picture in the content), \"page\" (only when items have no image at all: the reader fetches it from each article page) or \"none\"\n")
     out.push("- notes: one or two sentences saying what you changed and why\n")
     out.push("Rules:\n- Only add a rule for a problem the sample shows, or that the reader asks for. An empty object {} is a fine answer.\n")
     out.push("- Copy text exactly as it appears in the titles. Never put links or addresses in a rule.\n")
@@ -203,6 +204,12 @@ pub struct RecipePreview {
     pub dropped: bool
 }
 
+/// A long text's start and end: rules often cut the end.
+pub fn both_ends(s: str) -> str {
+    if s.len() <= 320 { return s.clone() }
+    "${shorten(s, 160)} […] ${std.text.from_utf8_lossy(s[s.floor_char_boundary(s.len() - 140)..s.len()])}"
+}
+
 pub fn recipe_preview(r: Recipe, items: Vec<Item>) -> Vec<RecipePreview> {
     let out: Vec<RecipePreview> = []
     let n = std.num.min(items.len(), 10)
@@ -210,9 +217,9 @@ pub fn recipe_preview(r: Recipe, items: Vec<Item>) -> Vec<RecipePreview> {
         let it = items[i]
         let after = apply_recipe_item(r, it)
         out.push(RecipePreview {
-            before_title: plain_text(it.title), before_text: shorten(plain_text(it.summary), 200),
+            before_title: plain_text(it.title), before_text: both_ends(plain_text(it.summary)),
             after_title: if after is .Some(a) { plain_text(a.title) } else { "" },
-            after_text: if after is .Some(a) { shorten(plain_text(a.summary), 200) } else { "" },
+            after_text: if after is .Some(a) { both_ends(plain_text(a.summary)) } else { "" },
             dropped: after.is_none(),
         })
     }

@@ -1,0 +1,16 @@
+namespace venna
+
+test "model lists: sorted, without models that cannot chat" {
+    let body = "{\"object\":\"list\",\"data\":[{\"id\":\"gpt-b\",\"object\":\"model\"},{\"id\":\"text-embedding-3\"},{\"id\":\"gpt-a\"},{\"id\":\"gpt-a\"},{\"id\":\"\"}]}"
+    let chat = parse_models(body, true)
+    assert chat is .Ok(v) && v == ["gpt-a", "gpt-b"]
+    let all = parse_models(body, false)
+    assert all is .Ok(w) && w.len() == 3
+    assert parse_models("{\"data\":[]}", true).is_err()
+    assert parse_models("<html>", true).is_err()
+}
+
+test "decision servers list their models next to the call" {
+    assert decision_models_url("https://openrouter.ai/api/v1/") == "https://openrouter.ai/api/v1/models?output_modalities=decisions"
+    assert decision_models_url("http://10.0.0.2:8080/v1/systemone") == "http://10.0.0.2:8080/v1/models?output_modalities=decisions"
+}

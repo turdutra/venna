@@ -1,0 +1,91 @@
+/// The models a provider offers, for the dropdowns on the Settings page.
+namespace venna
+
+@derive(std.Json)
+priv struct ModelEntry { id: str = "" }
+
+@derive(std.Json)
+priv struct ModelReply { data: Vec<ModelEntry> = [] }
+
+/// `base_url`: set when the list was found under another address than the one typed (a missing /v1).
+@derive(Eq, Show, std.Json)
+pub struct ModelList { pub models: Vec<str> = [], pub base_url: str = "" }
+
+/// Model names in an OpenAI- or Anthropic-style list, sorted, or why there are none. With `chat`,
+/// models that cannot answer a chat (embeddings, speech, pictures) are left out.
+pub fn parse_models(body: str, chat: bool) -> Result<Vec<str>, str> {
+    let r = std.json.decode<ModelReply>(body) catch { _ => return .Err("the answer is not a list of models") }
+    let out: Vec<str> = []
+    for m in r.data {
+        let id = m.id.trim()
+        if id.is_empty() || id.len() > 200 || out.contains(id) { continue }
+        if chat && !can_chat(id) { continue }
+        out.push(id)
+    }
+    if out.is_empty() { return .Err("the server lists no models") }
+    out.sort()
+    .Ok(out)
+}
+
+priv fn can_chat(id: str) -> bool {
+    let low = std.text.ascii_lower_str(id)
+    for w in ["embed", "whisper", "tts", "dall-e", "moderation", "transcribe", "gpt-image", "sora", "realtime", "rerank"] {
+        if low.contains(w) { return false }
+    }
+    true
+}
+
+/// Where a decision server lists its models: `.../decisions` and `.../systemone` are the calls themselves.
+pub fn decision_models_url(url: str) -> str {
+    let b = url.trim()
+    while b.ends_with("/") { b = std.text.from_utf8_lossy(b[0..b.len() - 1]) }
+    for tail in ["/decisions", "/systemone"] {
+        if b.ends_with(tail) { b = std.text.from_utf8_lossy(b[0..b.len() - tail.len()]) }
+    }
+    // OpenRouter lists chat models unless asked; other servers ignore the question.
+    "$b/models?output_modalities=decisions"
+}
+
+/// One list request: (HTTP status, body).
+priv fn get_models(url: str, key: str, anthropic: bool) -> (u16, str) needs { http.Client } fails { LlmError } {
+    let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 20_000, headers_ms: 20_000 }).with_max_response_bytes(8_000_000)
+    if anthropic {
+        req = header(move req, "x-api-key", key)?
+        req = header(move req, "anthropic-version", "2023-06-01")?
+    } else if !key.is_empty() { req = header(move req, "Authorization", "Bearer $key")? }
+    let resp = try { http.Client.execute(req)? } catch {
+        e => fail LlmError { detail: "no answer: ${shorten(std.text.show(e), 200)}" },
+    }
+    (resp.status, std.text.from_utf8_lossy(resp.body))
+}
+
+priv fn checked(status: u16, body: str, chat: bool, key: str) -> Vec<str> fails { LlmError } {
+    if status == 401 && key.is_empty() { fail LlmError { detail: "it needs an API key" } }
+    if status == 401 || status == 403 { fail LlmError { detail: "the server refused the API key (HTTP $status)" } }
+    if status < 200 || status > 299 { fail LlmError { detail: "the server answered HTTP $status" } }
+    match parse_models(body, chat) {
+        .Ok(v) => v,
+        .Err(why) => fail LlmError { detail: why },
+    }
+}
+
+/// The chat models of the provider in `c` (its model may still be empty).
+pub fn chat_models(c: LlmConfig) -> ModelList needs { http.Client } fails { LlmError } {
+    if c.provider is .None { fail LlmError { detail: "choose a provider first" } }
+    if c.provider is .Anthropic {
+        let (status, body) = get_models("${c.base_url}/v1/models?limit=1000", c.api_key, true)?
+        return ModelList { models: checked(status, body, true, c.api_key)? }
+    }
+    let (status, body) = get_models("${c.base_url}/models", c.api_key, false)?
+    // "http://host:11434" without /v1 is the usual slip with Ollama and other local servers.
+    if (status == 404 || parse_models(body, true).is_err()) && status != 401 && status != 403 && !c.base_url.ends_with("/v1") {
+        let (status2, body2) = get_models("${c.base_url}/v1/models", c.api_key, false)?
+        return ModelList { models: checked(status2, body2, true, c.api_key)?, base_url: "${c.base_url}/v1" }
+    }
+    ModelList { models: checked(status, body, true, c.api_key)? }
+}
+
+pub fn decision_models(c: ScoringConfig) -> ModelList needs { http.Client } fails { LlmError } {
+    let (status, body) = get_models(decision_models_url(c.decisions_url), c.decisions_key, false)?
+    ModelList { models: checked(status, body, false, c.decisions_key)? }
+}
