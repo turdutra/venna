@@ -453,6 +453,14 @@ pub fn set_category_if_empty(mut db: bsqlite.Database, id: i64, category: str) n
     let _ = run(mut db, "UPDATE feeds SET category = ? WHERE id = ? AND category = ''", [text(clean_category(category)), int(id)])?
 }
 
+/// A new feed added from a category's page joins that category, and the streams that take it.
+/// A feed that already has a category keeps it.
+pub fn start_in_category(mut db: bsqlite.Database, id: i64, category: str) needs { std.sys.Fs } fails { StoreError } {
+    if clean_category(category).is_empty() { return }
+    set_category_if_empty(mut db, id, category)?
+    sync_stream_categories(mut db)?
+}
+
 /// A stream's categories (comma-separated); call sync_stream_categories afterwards.
 pub fn set_stream_categories(mut db: bsqlite.Database, id: i64, categories: str) needs { std.sys.Fs } fails { StoreError } {
     let cats = std.text.join([clean_category(c) for c in categories.split(",") if !clean_category(c).is_empty()], ", ")

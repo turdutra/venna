@@ -7,11 +7,11 @@ priv const COOKIE: str = "venna_token"
 priv const CSS: str = r##"
 :root{--bg:#f6f7f9;--panel:#fff;--text:#1d2129;--muted:#6b7280;--line:#e3e6ea;--accent:#c81e1a;--up:#1e8e3e;--down:#c81e1a;--chip:#eef0f3}
 @media (prefers-color-scheme:dark){:root{--bg:#14161b;--panel:#1b1e25;--text:#e6e8ec;--muted:#8b92a2;--line:#262b35;--accent:#ec3b33;--up:#4cc46b;--down:#ef6b5e;--chip:#222733}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{overflow-wrap:break-word;margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 a{color:inherit}header{display:flex;gap:16px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:2}
 .brand{display:flex;gap:6px;align-items:center;font-weight:700;text-decoration:none;color:var(--accent);font-size:17px;letter-spacing:.02em}header nav a{margin-right:12px;text-decoration:none;color:var(--muted)}header nav a.on{color:var(--text);font-weight:600}
 header form{margin-left:auto}input,button,select,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
-button{cursor:pointer}button:hover{border-color:var(--muted)}
+button{cursor:pointer}button:hover{border-color:var(--muted)}input,select,textarea{max-width:100%}.meta{overflow-wrap:anywhere}.ft .fa{white-space:nowrap}
 .wrap{display:grid;grid-template-columns:240px 1fr;max-width:1200px;margin:0 auto}
 aside{padding:12px;border-right:1px solid var(--line);min-height:calc(100vh - 50px)}aside h4{margin:14px 6px 4px;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 aside a{display:flex;justify-content:space-between;padding:4px 8px;border-radius:6px;text-decoration:none;font-size:14px}aside a:hover{background:var(--chip)}aside a.on{background:var(--chip);font-weight:600}
@@ -32,6 +32,9 @@ code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:12px}.mu
 .cur{display:flex;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--line);font-size:14px}.cur .u{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 details.grp>summary{cursor:pointer;padding:6px 0;font-weight:600}details.grp>summary .n{color:var(--muted);font-weight:400;font-size:12px}.more{display:block;margin:14px auto}
 details.side>summary{display:none}
+.cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cats a{padding:5px 11px;border:1px solid var(--line);border-radius:16px;background:var(--panel);text-decoration:none;font-size:14px;max-width:100%}.cats a.on{border-color:var(--accent);color:var(--accent);font-weight:600}.cats .n{color:var(--muted);font-size:12px;font-weight:400;margin-left:5px}
+.combo{position:relative;display:block}.sugg{position:absolute;left:0;right:0;top:100%;z-index:5;margin-top:2px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.18);max-height:260px;overflow:auto}
+.sugg button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:9px 10px;background:none}.sugg button.on,.sugg button:hover{background:var(--chip)}
 header{padding-top:max(10px,env(safe-area-inset-top))}body{padding-bottom:env(safe-area-inset-bottom)}
 @media (max-width:760px){
 .wrap{grid-template-columns:1fr}aside{min-height:0;border-right:0;border-bottom:1px solid var(--line);padding:6px 12px}
@@ -40,6 +43,8 @@ header{gap:10px;padding-left:12px;padding-right:12px;flex-wrap:wrap}header nav a
 main{padding:8px 12px}.bar h2{flex:1 0 100%;font-size:17px}.bar button{padding:8px 10px}
 .item{padding:12px 0}.item a.t{font-size:16px}.thumb{width:72px;height:54px}.acts{flex-direction:column;gap:0}.acts button{font-size:19px;padding:6px 8px;opacity:.55}
 td,th{padding:6px 4px}table td:nth-child(3),table th:nth-child(3){display:none}
+.ft,.ft tbody,.ft tr,.ft td{display:block}.ft tr:first-child{display:none}.ft tr{border-bottom:1px solid var(--line);padding:8px 0}.ft td{border:0;padding:2px 0}
+.ft td:nth-child(2){font-size:12px;color:var(--muted)}.ft td:nth-child(2)::after{content:" unread"}.ft .fa{white-space:normal;padding-top:6px}
 }
 "##
 
@@ -51,6 +56,34 @@ async function api(method, path, body){
   if(!r.ok){let m=r.status+'';try{m=(await r.json()).detail||m}catch(e){};alert(m);throw new Error(m)}
   return r.status===204?null:r.json();
 }
+// The Feeds page filtered by a category: new feeds start in it, and Save / Back return to the same filter.
+function feedCategory(){const f=document.getElementById('addfeed');return f&&f.dataset.category||''}
+function feedsBack(){let q='';try{q=sessionStorage.getItem('feedsFilter')||''}catch(e){}return '/feeds'+q}
+if(location.pathname==='/feeds'){try{sessionStorage.setItem('feedsFilter',location.search)}catch(e){}}
+{const a=document.getElementById('feedsback');if(a)a.href=feedsBack()}
+// A text box with suggestions (the categories you already use): a dropdown that filters as you type.
+// Not <datalist>: Firefox on Android has none, and phones hide it in the keyboard bar.
+document.querySelectorAll('input[data-list]').forEach(inp=>{
+  const dl=document.getElementById(inp.dataset.list);const opts=dl?[...dl.options].map(o=>o.value).filter(Boolean):[];
+  if(!opts.length)return;
+  const wrap=document.createElement('span');wrap.className='combo';inp.parentNode.insertBefore(wrap,inp);wrap.appendChild(inp);
+  const box=document.createElement('div');box.className='sugg';box.hidden=true;box.setAttribute('role','listbox');wrap.appendChild(box);
+  let on=-1;
+  const pick=v=>{inp.value=v;box.hidden=true;inp.dispatchEvent(new Event('change',{bubbles:true}))};
+  const mark=i=>{const bs=box.querySelectorAll('button');on=Math.max(-1,Math.min(i,bs.length-1));bs.forEach((b,j)=>b.classList.toggle('on',j===on));if(on>=0)bs[on].scrollIntoView({block:'nearest'})};
+  const show=()=>{const q=inp.value.trim().toLowerCase();
+    const hits=opts.filter(o=>o.toLowerCase()!==q&&o.toLowerCase().includes(q)).sort((a,b)=>(b.toLowerCase().startsWith(q)?1:0)-(a.toLowerCase().startsWith(q)?1:0));
+    box.textContent='';on=-1;
+    for(const o of hits){const b=document.createElement('button');b.type='button';b.textContent=o;b.setAttribute('role','option');
+      b.addEventListener('pointerdown',e=>{e.preventDefault();pick(o)});b.addEventListener('click',e=>{e.preventDefault();pick(o)});box.appendChild(b)}
+    box.hidden=!hits.length};
+  inp.addEventListener('input',show);inp.addEventListener('focus',show);
+  inp.addEventListener('blur',()=>setTimeout(()=>{box.hidden=true},150));
+  inp.addEventListener('keydown',e=>{if(box.hidden)return;
+    if(e.key==='ArrowDown'){e.preventDefault();mark(on+1)}else if(e.key==='ArrowUp'){e.preventDefault();mark(on-1)}
+    else if(e.key==='Enter'&&on>=0){e.preventDefault();pick(box.querySelectorAll('button')[on].textContent)}
+    else if(e.key==='Escape'){box.hidden=true}});
+});
 // A feed from a web page: the LLM proposes CSS selectors from an outline without the address;
 // you preview, edit and then subscribe (or save, for an existing page feed).
 function pageBuilder(box,url,feedId,writer,rule){
@@ -73,10 +106,12 @@ function pageBuilder(box,url,feedId,writer,rule){
   const save=document.createElement('button');save.textContent=feedId?'Save rule':'Subscribe';
   save.addEventListener('click',async()=>{let rl;try{rl=JSON.parse(ta.value)}catch(e){alert('The rule is not valid JSON');return}
     if(feedId){await api('PUT',`/api/feeds/${feedId}/page-rule`,{rule:rl});location.reload()}
-    else{save.disabled=true;const r=await api('POST','/api/pages',{url,rule:rl});location.href=`/feeds/${r.id}?new=1`}});
+    else{save.disabled=true;const r=await api('POST','/api/pages',{url,rule:rl,category:feedCategory()});location.href=`/feeds/${r.id}?new=1`}});
   bar.appendChild(save);
   if(writer)wrap.append(p,wish,ta,bar,out);else wrap.append(p,ta,bar,out);box.appendChild(wrap);
   if(writer&&!feedId&&!rule)run('suggest',bar.firstChild).catch(()=>{})}
+document.addEventListener('auxclick',e=>{if(e.button!==1)return;const b=e.target.closest('a[data-act="open"]');const it=b&&b.closest('.item');
+  if(it&&!it.classList.contains('read')){it.classList.add('read');api('POST',`/api/items/${it.dataset.id}/read`,{value:true}).catch(()=>{})}});
 document.addEventListener('click', async e=>{
   const b=e.target.closest('[data-act]'); if(!b) return;
   const it=b.closest('.item'); const id=it&&it.dataset.id; const a=b.dataset.act;
@@ -84,7 +119,7 @@ document.addEventListener('click', async e=>{
     it.querySelectorAll('.up,.down').forEach(x=>x.classList.remove('on'));if(!on)b.classList.add('on')}
   if(a==='star'){const on=!b.classList.contains('on');await api('POST',`/api/items/${id}/star`,{value:on});b.classList.toggle('on',on)}
   if(a==='read'){const on=!it.classList.contains('read');await api('POST',`/api/items/${id}/read`,{value:on});it.classList.toggle('read',on)}
-  if(a==='open'){it.classList.add('read')}
+  if(a==='open'){if(!it.classList.contains('read')){it.classList.add('read');api('POST',`/api/items/${id}/read`,{value:true}).catch(()=>{})}}
   if(a==='hncomments'){const box=it.querySelector('.hn');if(box){box.remove();b.textContent='Show comments';return}
     b.disabled=true;b.textContent='Loading…';
     try{const r=await api('GET',`/api/items/${id}/comments`);const d=document.createElement('div');d.className='hn';
@@ -103,7 +138,7 @@ document.addEventListener('click', async e=>{
       document.getElementById('draft').hidden=false}finally{b.disabled=false;b.textContent=old}}
   if(a==='saveprofile'){const sid=document.getElementById('tasteform').dataset.stream;await api('PUT',`/api/profile?stream=${sid}`,{text:document.getElementById('profile').value});location.reload()}
   if(a==='scorenow'){b.disabled=true;b.textContent='Scoring…';try{await api('POST','/api/scoring/run')}finally{location.reload()}}
-  if(a==='sub'){b.disabled=true;b.textContent='Adding…';try{const r=await api('POST','/api/feeds',{url:b.dataset.url});
+  if(a==='sub'){b.disabled=true;b.textContent='Adding…';try{const r=await api('POST','/api/feeds',{url:b.dataset.url,category:feedCategory()});
     if(b.closest('#choices')){location.href=`/feeds/${r.id}?new=1`;return}
     b.textContent=r.poll&&r.poll.error?'Added (fetch failed)':'✓ Added'}catch(e){b.disabled=false;b.textContent='Subscribe'}}
   if(a==='recipeask'||a==='recipepreview'){const box=document.getElementById('recipe');const id=box.dataset.id;const out=document.getElementById('recipeout');
@@ -152,7 +187,7 @@ document.addEventListener('submit', async e=>{
       if(c.length===0){box.textContent='No feed found at that address. ';
         const pb=document.createElement('button');pb.textContent=f.dataset.writer?'Build a feed from this page with the LLM':'Build a feed from this page (write selectors)';
         pb.addEventListener('click',()=>pageBuilder(box,f.url.value.trim(),0,!!f.dataset.writer));box.appendChild(pb);return}
-      if(c.length===1){btn.textContent='Subscribing…';const r=await api('POST','/api/feeds',{url:c[0].url});location.href=`/feeds/${r.id}?new=1`;return}
+      if(c.length===1){btn.textContent='Subscribing…';const r=await api('POST','/api/feeds',{url:c[0].url,category:feedCategory()});location.href=`/feeds/${r.id}?new=1`;return}
       for(const x of c){const row=document.createElement('div');row.className='cur';const t=document.createElement('span');t.textContent=`${x.title||x.url} · ${x.kind} · ${x.items} items`;
         const u=document.createElement('span');u.className='u';u.textContent=x.url;const sb=document.createElement('button');sb.textContent='Subscribe';sb.dataset.act='sub';sb.dataset.url=x.url;
         row.append(t,u,sb);box.appendChild(row)}}
@@ -177,7 +212,7 @@ document.addEventListener('submit', async e=>{
     await api('POST','/api/streams',{name:f.name.value,feed_ids:ids,categories:cats,include:f.include.value,exclude:f.exclude.value});location.reload()}
   if(f.id==='feedform'){e.preventDefault();
     await api('PUT',`/api/feeds/${f.dataset.id}`,{name:f.fname.value,category:f.category.value,options:{show:f.show.value,images:f.images.checked,comments:f.comments.checked,include:f.include.value,exclude:f.exclude.value,every_minutes:+(f.every.value||0),private:f.private.value}});
-    location.href=`/?feed=${f.dataset.id}`}
+    location.href=feedsBack()}
 });
 "##
 
@@ -210,7 +245,7 @@ priv fn page_start(mut b: http.HtmlBuf, title: str, tab: str, search: str) {
     }
     b.raw("</nav><form action=\"/\" method=\"get\"><input name=\"q\" placeholder=\"Search\" size=\"18\"")
     let _ = b.attr("value", search)
-    b.raw("></form><button class=\"link\" data-act=\"logout\" title=\"Log out and clear this device's offline copies\">Log out</button></header>")
+    b.raw("></form></header>")
 }
 
 priv fn page_end(mut b: http.HtmlBuf) {
@@ -263,7 +298,10 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str) {
         b.raw(">")
     }
     b.raw("<div class=\"body\"><a class=\"t\" target=\"_blank\" rel=\"noopener\" data-act=\"open\"")
-    let _ = b.attr_url("href", "/open/${it.id}?s=${open_sig(secret, it.id)}")
+    // The article's own address, so an installed Venna hands it to the browser instead of opening
+    // another Venna window (a link back into Venna stays in the app). The click marks it read.
+    let direct = if it.link.is_empty() { false } else { b.attr_url("href", it.link) }
+    if !direct { let _ = b.attr_url("href", "/open/${it.id}?s=${open_sig(secret, it.id)}") }
     b.raw(">")
     b.text(if it.title.is_empty() { "(untitled)" } else { plain_text(it.title) })
     b.raw("</a><div class=\"meta\">")
@@ -281,7 +319,9 @@ priv fn push_item(mut b: http.HtmlBuf, it: ItemRow, now: i64, secret: str) {
     if hn > 0 { b.raw(" · <button class=\"link\" data-act=\"hncomments\">Show comments</button>") }
     b.raw("</div>")
     // hnrss summaries only repeat the links and counts shown above.
-    let sum = if hn > 0 && it.summary.contains("Comments URL:") { "" } else { plain_text(it.summary) }
+    let sum0 = if hn > 0 && it.summary.contains("Comments URL:") { "" } else { plain_text(it.summary) }
+    // news.ycombinator.com/rss: the summary is only a "Comments" link, already shown above.
+    let sum = if hn > 0 && sum0.trim() == "Comments" { "" } else { sum0 }
     if !sum.is_empty() {
         b.raw("<div class=\"sum\">")
         b.text(shorten(sum, 400))
@@ -404,22 +444,73 @@ pub fn reader_page(mut db: bsqlite.Database, v: View, sc: ScoringConfig, now: i6
     b.finish()
 }
 
-/// `/feeds`: subscriptions.
-pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
+/// One category filter on the Feeds page.
+priv fn cat_chip(mut b: http.HtmlBuf, href: str, label: str, n: u64, on: bool) {
+    b.raw(if on { "<a class=\"on\" aria-current=\"true\"" } else { "<a" })
+    let _ = b.attr_url("href", href)
+    b.raw(">")
+    b.text(label)
+    b.raw("<span class=\"n\">")
+    b.u64(n)
+    b.raw("</span></a>")
+}
+
+/// `/feeds`: subscriptions. `category`: only that category's feeds, and new feeds start in it;
+/// `none`: only feeds without a category.
+pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool, category: str, none: bool) -> http.SafeHtml needs { std.sys.Fs } fails { StoreError } {
     let feeds = list_feeds(mut db)?
     let b = http.HtmlBuf.with_capacity(32_000)
     page_start(mut b, "Feeds · Venna", "feeds", "")
     b.raw("<main style=\"max-width:1000px;margin:0 auto\"><div class=\"card\"><form id=\"addfeed\" class=\"bar\"")
     if writer { b.raw(" data-writer=\"1\"") }
+    if !category.is_empty() { let _ = b.attr("data-category", category) }
     b.raw("><input name=\"url\" required placeholder=\"Feed or website, e.g. theguardian.com/science\" style=\"flex:1\"><button>Subscribe</button><button type=\"button\" data-act=\"pollall\">Refresh all</button></form><div id=\"choices\"></div>")
+    if !category.is_empty() {
+        b.raw("<p class=\"muted\" style=\"margin:0 0 10px\">New feeds you add here go into <b>")
+        b.text(category)
+        b.raw("</b>.</p>")
+    }
     b.raw("<div class=\"bar\"><a href=\"/browse\">Browse curated feeds</a> · <label class=\"link\">Import OPML<input type=\"file\" id=\"opmlfile\" accept=\".opml,.xml,text/xml\" hidden></label> · <a href=\"/api/opml\">Export OPML</a></div>")
     b.raw("<div class=\"muted\">Feeds are polled every ")
     b.u64(s.poll_minutes)
     b.raw(" minutes. ")
     b.text("Read items are kept ${s.keep_days} days, unread ${s.keep_unread_days} days, at most ${s.max_items_per_feed} per feed; items a feed still lists, saved and voted items are kept.")
     b.raw("</div></div>")
-    b.raw("<table><tr><th>Feed</th><th>Unread</th><th>Last fetch</th><th></th></tr>")
+    // The categories in use, whatever their case (streams match them that way too).
+    let key = std.text.ascii_lower_str(category)
+    let names: Vec<str> = []
+    let keys: Vec<str> = []
+    let loose = 0u64
+    let shown = 0u64
     for f in feeds {
+        let k = std.text.ascii_lower_str(f.category)
+        if k.is_empty() { loose = loose + 1 } else if !keys.contains(k) {
+            keys.push(k.clone())
+            names.push(f.category.clone())
+        }
+        if (if !key.is_empty() { k == key } else { !none || k.is_empty() }) { shown = shown + 1 }
+    }
+    if !keys.is_empty() || !key.is_empty() || none {
+        b.raw("<nav class=\"cats\" aria-label=\"Filter by category\">")
+        cat_chip(mut b, "/feeds", "All", feeds.len(), key.is_empty() && !none)
+        for c in list_categories(mut db)? {
+            let k = std.text.ascii_lower_str(c)
+            if !names.contains(c) { continue }
+            let n = 0u64
+            for f in feeds { if std.text.ascii_lower_str(f.category) == k { n = n + 1 } }
+            let q = "/feeds?category="
+            std.url.encode_component(mut q, c)
+            cat_chip(mut b, q, c, n, k == key)
+        }
+        if loose > 0 { cat_chip(mut b, "/feeds?uncategorised=1", "No category", loose, none && key.is_empty()) }
+        b.raw("</nav>")
+    }
+    if shown == 0 && !feeds.is_empty() { b.raw("<p class=\"muted\">No feeds here yet.</p></main>"); page_end(mut b); return b.finish() }
+    b.raw("<table class=\"ft\"><tr><th>Feed</th><th>Unread</th><th>Last fetch</th><th></th></tr>")
+    for f in feeds {
+        let k = std.text.ascii_lower_str(f.category)
+        let here = if !key.is_empty() { k == key } else { !none || k.is_empty() }
+        if !here { continue }
         b.raw("<tr><td><a")
         let _ = b.attr_url("href", "/?feed=${f.id}")
         b.raw(">")
@@ -437,7 +528,7 @@ pub fn feeds_page(mut db: bsqlite.Database, s: Settings, now: i64, writer: bool)
         b.i64(f.unread)
         b.raw("</td><td class=\"meta\">")
         b.text(if f.last_fetch == 0 { "never" } else { "${age_label(f.last_fetch, now)} ago" })
-        b.raw("</td><td style=\"white-space:nowrap\"><a")
+        b.raw("</td><td class=\"fa\"><a")
         let _ = b.attr_url("href", "/feeds/${f.id}")
         b.raw("><button>Edit</button></a> <button data-act=\"refresh\"")
         let _ = b.attr("data-id", "${f.id}")
@@ -460,9 +551,10 @@ pub fn feed_page(mut db: bsqlite.Database, id: i64, fresh: bool, now: i64, write
     page_start(mut b, "${label_of(f)} · Venna", "feeds", "")
     b.raw("<main style=\"max-width:760px;margin:0 auto\"><form id=\"feedform\"")
     let _ = b.attr("data-id", "${f.id}")
-    b.raw("><div class=\"card\"><h2 style=\"margin-top:0\">")
+    // Save at the top too: no scrolling past the settings you leave alone.
+    b.raw("><div class=\"card\"><div style=\"display:flex;gap:10px;align-items:flex-start\"><h2 style=\"margin:0 0 10px;flex:1;min-width:0\">")
     b.text(if fresh { "Subscribed: ${label_of(f)}" } else { label_of(f) })
-    b.raw("</h2><div class=\"meta\">")
+    b.raw("</h2><button style=\"flex:none;padding:8px 14px\">Save</button></div><div class=\"meta\">")
     b.text(f.url)
     b.text(" · ${if f.last_fetch == 0 { "never fetched" } else { "fetched ${age_label(f.last_fetch, now)} ago" }} · ${f.unread} unread")
     b.raw("</div>")
@@ -474,7 +566,7 @@ pub fn feed_page(mut db: bsqlite.Database, id: i64, fresh: bool, now: i64, write
     b.raw("<p><label>Name<br><input name=\"fname\" maxlength=\"200\" style=\"width:100%\"")
     let _ = b.attr("value", f.name)
     let _ = b.attr("placeholder", if f.title.is_empty() { "the feed's own title" } else { plain_text(f.title) })
-    b.raw("></label></p><p><label>Category<br><input name=\"category\" list=\"cats\" maxlength=\"60\" style=\"width:100%\" placeholder=\"e.g. Physics, Brazil, Chess\"")
+    b.raw("></label></p><p><label>Category<br><input name=\"category\" data-list=\"cats\" autocomplete=\"off\" maxlength=\"60\" style=\"width:100%\" placeholder=\"e.g. Physics, Brazil, Chess\"")
     let _ = b.attr("value", f.category)
     b.raw("></label><datalist id=\"cats\">")
     for c in cats {
@@ -512,7 +604,7 @@ pub fn feed_page(mut db: bsqlite.Database, id: i64, fresh: bool, now: i64, write
         b.text(label)
         b.raw("</option>")
     }
-    b.raw("</select></label><br><span class=\"muted\">Agents (MCP, the API token, Homarr) and public streams never get a private feed's links, and every key-like part of its address is hidden from LLMs and agents. The address itself is never shown to them, private or not.</span></p></div><div class=\"bar\"><button>Save</button><a href=\"/feeds\">Back to feeds</a></div></form>")
+    b.raw("</select></label><br><span class=\"muted\">Agents (MCP, the API token, Homarr) and public streams never get a private feed's links, and every key-like part of its address is hidden from LLMs and agents. The address itself is never shown to them, private or not.</span></p></div><div class=\"bar\"><button>Save</button><a id=\"feedsback\" href=\"/feeds\">Back to feeds</a></div></form>")
     if !f.page_rule.is_empty() {
         let pr = parse_page_rule(f.page_rule)
         b.raw("<div class=\"card\"><h3 style=\"margin-top:0\">Read from a web page</h3><p class=\"muted\">This page has no RSS; Venna reads it with these selectors.</p><p class=\"meta\">")
@@ -692,11 +784,11 @@ pub fn device_cookie(value: str, secure: bool) -> str {
 }
 
 pub fn login_cookie(session: str, secure: bool) -> str {
-    "$COOKIE=$session; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${if secure { "; Secure" } else { "" }}"
+    "$COOKIE=$session; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${if secure { "; Secure" } else { "" }}"
 }
 
 pub fn logout_cookie() -> str {
-    "$COOKIE=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+    "$COOKIE=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
 }
 
 /// The page stylesheet and script, served as files so the Content-Security-Policy can forbid inline script.
@@ -870,7 +962,7 @@ pub fn settings_page(mut db: bsqlite.Database, s: Settings) -> http.SafeHtml nee
     b.raw("<p><label>Username<br><input name=\"user\" autocomplete=\"username\" maxlength=\"64\" style=\"width:100%\"")
     let _ = b.attr("value", s.account.user)
     b.raw("></label></p><p><label>New password<br><input type=\"password\" name=\"new_password\" autocomplete=\"new-password\" placeholder=\"Leave empty to keep the current one\" style=\"width:100%\"></label></p>")
-    b.raw("<p><label>Current password<br><input type=\"password\" name=\"current_password\" autocomplete=\"current-password\" required style=\"width:100%\"></label></p><div class=\"bar\"><button>Change account</button><button type=\"button\" data-act=\"logoutall\" title=\"Ends every session, on every device, this one included\">Log out everywhere</button></div></div></form>")
+    b.raw("<p><label>Current password<br><input type=\"password\" name=\"current_password\" autocomplete=\"current-password\" required style=\"width:100%\"></label></p><div class=\"bar\"><button>Change account</button><button type=\"button\" data-act=\"logout\" title=\"Log out on this device and clear its offline copies\">Log out</button><button type=\"button\" data-act=\"logoutall\" title=\"Ends every session, on every device, this one included\">Log out everywhere</button></div></div></form>")
     b.raw("<div class=\"card muted\">")
     b.text("Set in the container: address ${s.public_url}; API token for Homarr, MCP clients and the API (it can read, mark read, save, vote and add feeds, but not delete or change settings).")
     b.raw("</div></main>")

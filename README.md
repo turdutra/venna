@@ -13,7 +13,7 @@ Venna speaks **TLS 1.3 only**. Feeds from servers that only offer TLS 1.2 (a min
 xkcd.com in December 2026) fail with a clear message. All dependencies are Blood's own packages. Run Venna on a trusted network (LAN or Tailscale);
 > do not expose it to the internet.
 
-Security measures, in short: token login with an HMAC session cookie (`SameSite=Strict`, `Secure` over https),
+Security measures, in short: token login with an HMAC session cookie (`SameSite=Lax`, `Secure` over https),
 cross-site write checks, a strict Content-Security-Policy, signed `/open` links, limits on what one feed can
 store, public-only fetching for addresses Venna did not get from you (links advertised by pages, LLM suggestions),
 and a hardened container (non-root, read-only filesystem, no capabilities).
@@ -24,7 +24,8 @@ and a hardened container (non-root, read-only filesystem, no capabilities).
   and Venna finds its feed. OPML import and export. A Browse page of ~600 curated, working feeds by topic
   and country (from [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds), CC0).
 - **Per-feed settings**: your own name, one category, which text to show, pictures and comment links
-  on or off, keyword filters and a poll interval.
+  on or off, keyword filters and a poll interval. The Feeds page filters by category, and a feed added
+  there starts in that category.
 - **Cleanup rules**: an LLM looks at a few items of a feed and proposes rules (cut " - Site name" from
   titles, drop sponsored posts, take the link from another field, ...). You preview and approve them;
   Venna applies them on every fetch.

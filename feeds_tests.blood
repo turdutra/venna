@@ -71,6 +71,15 @@ fn exercise_feed_settings(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } 
     let st3 = get_stream(mut db, sid)? ?? fail StoreError { detail: "x" }
     assert st3.feed_ids.contains(b) && st3.picked.contains(b)
     assert list_categories(mut db)? == ["Other"]
+    // A feed added from a category's page starts in it and joins its streams; an existing category stays.
+    let d = add_feed(mut db, "https://d.test/feed", now)?
+    start_in_category(mut db, d, "")?
+    assert (get_feed(mut db, d)? ?? fail StoreError { detail: "x" }).category.is_empty()
+    start_in_category(mut db, d, "Physics")?
+    assert (get_stream(mut db, sid)? ?? fail StoreError { detail: "x" }).feed_ids.contains(d)
+    start_in_category(mut db, d, "Other")?
+    assert (get_feed(mut db, d)? ?? fail StoreError { detail: "x" }).category == "Physics"
+    remove_feed(mut db, d)?
     // Unread counts follow category members.
     let counts = stream_unread_counts(mut db)?
     assert counts.len() == 1

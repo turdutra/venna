@@ -314,7 +314,7 @@ pub struct Problem { pub status: u16, pub message: str }
 priv struct Health { ok: bool }
 
 @derive(std.Json)
-priv struct NewFeed { url: str }
+priv struct NewFeed { url: str, category: str = "" }
 
 @derive(std.Json)
 priv struct Flag { value: bool = true }
@@ -345,7 +345,7 @@ priv struct NewStream { name: str, feed_ids: Vec<i64> = [], categories: str = ""
 
 /// A page to read: by address (before subscribing) or by feed id (an existing page feed).
 @derive(std.Json)
-priv struct PageAsk { url: str = "", feed_id: i64 = 0, wish: str = "", rule: PageRule = PageRule {} }
+priv struct PageAsk { url: str = "", feed_id: i64 = 0, wish: str = "", rule: PageRule = PageRule {}, category: str = "" }
 
 @derive(std.Json)
 priv struct PageAnswer { rule: PageRule, preview: Vec<PagePreview>, items: u64, title: str }
@@ -488,6 +488,7 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         if !why.is_empty() { fail Problem { status: 422, message: why } }
         let now = now_s()
         let id = Shared.with_mutex(db) { mut d => add_page_feed(mut d, url, std.json.encode(ask.rule), now)? }
+        Shared.with_mutex(db) { mut d => start_in_category(mut d, id, ask.category)? }
         let first = poll_feed(db, id, url)
         return http.Response.json(201, Created { id, poll: .Some(first) })
     }
@@ -528,6 +529,8 @@ priv fn answer(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req
         // that reads untrusted text.
         let browser = logged_in(req, s, now)
         let id = Shared.with_mutex(db) { mut d => if browser { add_feed(mut d, url, now)? } else { add_feed_public(mut d, url, now)? } }
+        // Changing a feed's settings needs the browser login, so its category does too.
+        if browser { Shared.with_mutex(db) { mut d => start_in_category(mut d, id, nf.category)? } }
         let first = poll_feed(db, id, url)
         return http.Response.json(201, Created { id, poll: .Some(first) })
     }
@@ -902,6 +905,8 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
         return with_device(with_session(see_other("/"), s, a, now), s, req)
     }
     if !has_account(s.account) { return see_other("/setup") }
+    // Already logged in (a login page left in the history, the private-link page): straight to the reader.
+    if route == LOGIN_PAGE && logged_in(req, s, now) { return see_other("/") }
     if route == LOGIN_PAGE { return http.Response.html(200, login_page("")).with_header("Cache-Control", "no-store") }
     if route == LOGIN {
         // Browsers that logged in before count their failures apart from strangers'.
@@ -919,7 +924,9 @@ priv fn ui(s: Settings, db: Shared<Mutex<bsqlite.Database>>, route: u32, req: ht
     let now = now_s()
     let page = if route == UI_FEEDS {
         let writer = llm_ready(s.scoring.chat)
-        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now, writer)? }
+        let cat = clean_category(query(req, "category") ?? "")
+        let none = flag(query(req, "uncategorised"))
+        Shared.with_mutex(db) { mut d => feeds_page(mut d, s, now, writer, cat, none)? }
     } else if route == UI_FEED {
         let id = std.num.parse_i64(param(req, 0)) ?? 0
         let fresh = flag(query(req, "new"))
