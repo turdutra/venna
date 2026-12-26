@@ -624,3 +624,22 @@
 {"url": "https://www.nature.com/nature.rss", "name": "(empty)", "options": {}, "recipe": {}, "drop": "refuses feed readers (503)"}
 {"url": "https://rss.nytimes.com/services/xml/rss/nyt/Sports.xml", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
 {"url": "https://www.codewall.co.uk/feed/", "name": "(empty)", "options": {}, "recipe": {}, "drop": "empty feed"}
+{"url": "https://www.aljazeera.com/xml/rss/all.xml", "name": "Al Jazeera", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://www.theguardian.com/world/rss", "name": "The Guardian: World", "options": {}, "recipe": {"summary_cut_at": ["Continue reading..."]}, "drop": ""}
+{"url": "https://www.lemonde.fr/en/international/rss_full.xml", "name": "Le Monde in English: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml", "name": "UN News", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.scmp.com/rss/5/feed", "name": "South China Morning Post: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.thehindu.com/news/international/feeder/default.rss", "name": "The Hindu: World", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://kyivindependent.com/news-archive/rss/", "name": "The Kyiv Independent", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://meduza.io/rss/en/all", "name": "Meduza (Russia, in English)", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/world/africa/rss.xml", "name": "BBC News: Africa", "options": {}, "recipe": {}, "drop": ""}
+{"url": "http://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "name": "BBC News: Latin America", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://latinamericareports.com/feed/", "name": "Latin America Reports", "options": {"comments": false}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://g1.globo.com/rss/g1/mundo/", "name": "G1: Mundo", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.cartacapital.com.br/mundo/feed/", "name": "CartaCapital: Mundo", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.foreignaffairs.com/rss.xml", "name": "Foreign Affairs", "options": {}, "recipe": {"image_from": "page"}, "drop": ""}
+{"url": "https://thediplomat.com/feed/", "name": "The Diplomat", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.project-syndicate.org/rss", "name": "Project Syndicate", "options": {"comments": false}, "recipe": {}, "drop": ""}
+{"url": "https://warontherocks.com/feed/", "name": "War on the Rocks", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://responsiblestatecraft.org/feeds/feed.rss", "name": "Responsible Statecraft", "options": {}, "recipe": {}, "drop": ""}
+{"url": "https://www.lowyinstitute.org/the-interpreter/rss.xml", "name": "The Interpreter (Lowy Institute)", "options": {}, "recipe": {}, "drop": ""}

@@ -24,13 +24,35 @@ topic	Politics: Brazil	Jovem Pan Política	https://jovempan.com.br/noticias/poli
 topic	Politics: Brazil	Poder360	https://www.poder360.com.br/feed/
 topic	Politics: Brazil	Veja Política	https://veja.abril.com.br/politica/feed/
 topic	Politics: Brazil	Câmara dos Deputados: Política	https://www.camara.leg.br/noticias/rss/dinamico/POLITICA
-topic	Politics: World	BBC News: Politics (UK)	https://feeds.bbci.co.uk/news/politics/rss.xml
-topic	Politics: World	The Guardian: Politics (UK)	https://www.theguardian.com/politics/rss
-topic	Politics: World	The Guardian: US politics	https://www.theguardian.com/us-news/us-politics/rss
-topic	Politics: World	New York Times: Politics	https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml
-topic	Politics: World	Washington Post: Politics	https://feeds.washingtonpost.com/rss/politics
-topic	Politics: World	NPR: Politics	https://feeds.npr.org/1014/rss.xml
-topic	Politics: World	Politico: Politics	https://rss.politico.com/politics-news.xml
-topic	Politics: World	CNBC: Politics	https://www.cnbc.com/id/10000113/device/rss/rss.html
+topic	Politics: US and UK	BBC News: Politics (UK)	https://feeds.bbci.co.uk/news/politics/rss.xml
+topic	Politics: US and UK	The Guardian: Politics (UK)	https://www.theguardian.com/politics/rss
+topic	Politics: US and UK	The Guardian: US politics	https://www.theguardian.com/us-news/us-politics/rss
+topic	Politics: US and UK	New York Times: Politics	https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml
+topic	Politics: US and UK	Washington Post: Politics	https://feeds.washingtonpost.com/rss/politics
+topic	Politics: US and UK	NPR: Politics	https://feeds.npr.org/1014/rss.xml
+topic	Politics: US and UK	Politico: Politics	https://rss.politico.com/politics-news.xml
+topic	Politics: US and UK	CNBC: Politics	https://www.cnbc.com/id/10000113/device/rss/rss.html
+topic	Politics: US and UK	The Conversation: Politics (UK)	https://theconversation.com/uk/politics/articles.atom
+topic	Politics: World	Al Jazeera	https://www.aljazeera.com/xml/rss/all.xml
+topic	Politics: World	BBC News: World	http://feeds.bbci.co.uk/news/world/rss.xml
+topic	Politics: World	The Guardian: World	https://www.theguardian.com/world/rss
+topic	Politics: World	The New York Times: World	https://rss.nytimes.com/services/xml/rss/nyt/World.xml
+topic	Politics: World	France 24	https://www.france24.com/en/rss
+topic	Politics: World	Le Monde in English: World	https://www.lemonde.fr/en/international/rss_full.xml
+topic	Politics: World	UN News	https://news.un.org/feed/subscribe/en/news/all/rss.xml
+topic	Politics: World	South China Morning Post: World	https://www.scmp.com/rss/5/feed
+topic	Politics: World	The Hindu: World	https://www.thehindu.com/news/international/feeder/default.rss
+topic	Politics: World	The Kyiv Independent	https://kyivindependent.com/news-archive/rss/
+topic	Politics: World	Meduza (Russia, in English)	https://meduza.io/rss/en/all
+topic	Politics: World	BBC News: Africa	http://feeds.bbci.co.uk/news/world/africa/rss.xml
+topic	Politics: World	BBC News: Latin America	http://feeds.bbci.co.uk/news/world/latin_america/rss.xml
+topic	Politics: World	Latin America Reports	https://latinamericareports.com/feed/
+topic	Politics: World	G1: Mundo	https://g1.globo.com/rss/g1/mundo/
+topic	Politics: World	CartaCapital: Mundo	https://www.cartacapital.com.br/mundo/feed/
 topic	Politics: World	Foreign Policy	https://foreignpolicy.com/feed/
-topic	Politics: World	The Conversation: Politics (UK)	https://theconversation.com/uk/politics/articles.atom
+topic	Politics: World	Foreign Affairs	https://www.foreignaffairs.com/rss.xml
+topic	Politics: World	The Diplomat	https://thediplomat.com/feed/
+topic	Politics: World	Project Syndicate	https://www.project-syndicate.org/rss
+topic	Politics: World	War on the Rocks	https://warontherocks.com/feed/
+topic	Politics: World	Responsible Statecraft	https://responsiblestatecraft.org/feeds/feed.rss
+topic	Politics: World	The Interpreter (Lowy Institute)	https://www.lowyinstitute.org/the-interpreter/rss.xml
