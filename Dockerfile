@@ -20,7 +20,9 @@ COPY *.blood ./
 RUN mkdir build && BLOOD_CPU=generic blood build venna.main -o build/venna
 
 FROM build AS test
-RUN blood check && blood test
+# Start from an empty workspace store: Blood 0.0.24 may move the build step's store aside, and Docker
+# cannot rename a folder from an earlier layer ("cannot inspect ... errno 18").
+RUN rm -rf /root/.cache/blood/v1/ws && blood check && blood test
 
 # Debian slim rather than distroless only for /bin/sh (the entrypoint sets umask).
 FROM debian:trixie-slim AS venna
