@@ -2,8 +2,8 @@
 # Conventions follow homelab-services-blood: pinned Blood toolchain, generic CPU build, uid 568.
 
 FROM debian:trixie-slim AS build
-ARG BLOOD_VERSION=0.0.20
-ARG BLOOD_SHA256=84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+ARG BLOOD_VERSION=0.0.24
+ARG BLOOD_SHA256=e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates clang curl git lld \
  && rm -rf /var/lib/apt/lists/*

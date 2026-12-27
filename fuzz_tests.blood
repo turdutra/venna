@@ -70,7 +70,7 @@ test "fuzz feed-facing functions" {
                 let pub_at = parse_feed_date(it.date) ?? 1798043427
                 if pub_at > 1798043427 { pub_at = 1798043427 }
                 let row = row_of(it, pub_at)
-                let b = http.HtmlBuf.new()
+                let b = html.Buffer.new()
                 push_item(mut b, row, 1798043427, "k", 0)
                 let h = b.finish()
                 sink = sink + h.as_str().len()

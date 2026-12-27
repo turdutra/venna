@@ -74,7 +74,7 @@ The image is built by GitHub Actions on every push to `main` and weekly: `ghcr.i
 
 ## Develop
 
-You need Blood 0.0.20 and Clang.
+You need Blood 0.0.24 and Clang.
 
 ```sh
 blood pkg fetch

@@ -1070,7 +1070,7 @@ priv fn redact_reply(move r: http.Response, secrets: Vec<str>) -> http.Response 
     let text = match r.body {
         .Text(t) => t.clone(),
         .Bytes(b) => std.text.from_utf8_lossy(b.view_of()),
-        .Empty => return r,
+        .Empty | .SizedEmpty(_) => return r,
     }
     if !leaks(text, secrets) { return r }
     r.body = .Text(redact(text, secrets))
